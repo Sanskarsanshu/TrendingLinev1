@@ -4,6 +4,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import type { ArticleStatus, Prisma } from "@trendinglines/database";
 import { AuditService } from "../audit/audit.service";
@@ -18,6 +19,7 @@ import {
   buildPaginationMeta,
   normalizePagination,
 } from "../common/utils/pagination";
+import { MediaStorageService } from "../media/media-storage.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import type {
@@ -28,6 +30,7 @@ import type {
   RegisterMediaAssetDto,
   ScheduleArticleDto,
   UpdateArticleDto,
+  UploadMediaFileDto,
 } from "./auditor.dto";
 
 @Injectable()
@@ -38,6 +41,9 @@ export class AuditorService {
     @Inject(PasswordService) private readonly passwordService: PasswordService,
     @Inject(NotificationsService)
     private readonly notificationsService: NotificationsService,
+    @Optional()
+    @Inject(MediaStorageService)
+    private readonly mediaStorage?: MediaStorageService,
   ) {}
 
   assertCategoryScope(
@@ -616,6 +622,25 @@ export class AuditorService {
         altText: dto.altText ?? null,
         caption: dto.caption ?? null,
       },
+    });
+  }
+
+  async uploadMediaFile(
+    principal: AuthenticatedPrincipal,
+    dto: UploadMediaFileDto,
+  ) {
+    if (!this.mediaStorage) {
+      throw new BadRequestException({
+        code: "STORAGE_UNAVAILABLE",
+        message: "Media storage service is not configured.",
+      });
+    }
+    return this.mediaStorage.uploadImage(principal.id, {
+      filename: dto.filename,
+      mimeType: dto.mimeType,
+      dataBase64: dto.dataBase64,
+      altText: dto.altText,
+      caption: dto.caption,
     });
   }
 

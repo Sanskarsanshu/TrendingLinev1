@@ -28,6 +28,7 @@ import {
   RegisterMediaAssetSchema,
   ScheduleArticleSchema,
   UpdateArticleSchema,
+  UploadMediaFileSchema,
   type AuditorReplyCommentDto,
   type CreateArticleDto,
   type CreateModerationCaseDto,
@@ -35,6 +36,7 @@ import {
   type RegisterMediaAssetDto,
   type ScheduleArticleDto,
   type UpdateArticleDto,
+  type UploadMediaFileDto,
 } from "./auditor.dto";
 import { AuditorService } from "./auditor.service";
 
@@ -161,6 +163,15 @@ export class AuditorController {
     dto: RegisterMediaAssetDto,
   ) {
     return this.auditorService.registerMediaAsset(principal, dto);
+  }
+
+  @RequirePermissions("article:create")
+  @Post("media/upload-file")
+  uploadMediaFile(
+    @CurrentUser() principal: AuthenticatedPrincipal,
+    @Body(new ZodValidationPipe(UploadMediaFileSchema)) dto: UploadMediaFileDto,
+  ) {
+    return this.auditorService.uploadMediaFile(principal, dto);
   }
 
   @RequirePermissions("comment:moderate_assigned")

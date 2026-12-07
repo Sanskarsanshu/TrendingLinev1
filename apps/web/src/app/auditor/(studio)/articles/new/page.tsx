@@ -42,6 +42,13 @@ export default function AuditorArticleComposerPage() {
   );
   const [savedNotice, setSavedNotice] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
+  const [featuredImageId, setFeaturedImageId] = React.useState<string | null>(
+    null,
+  );
+  const [coverPreviewUrl, setCoverPreviewUrl] = React.useState<string | null>(
+    null,
+  );
+  const [uploadingCover, setUploadingCover] = React.useState(false);
 
   const selectableCategories =
     assignedCategories.length > 0
@@ -105,6 +112,7 @@ export default function AuditorArticleComposerPage() {
         excerpt: metaDesc,
         contentJson: buildContentJson(),
         primaryCategoryId: chosenCat.id,
+        ...(featuredImageId ? { featuredImageId } : {}),
         seoTitle: seoTitle || undefined,
         metaDescription: metaDesc || undefined,
       });
@@ -132,6 +140,57 @@ export default function AuditorArticleComposerPage() {
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleCoverUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const allowed = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "image/gif",
+    ] as const;
+    if (!allowed.includes(file.type as (typeof allowed)[number])) {
+      triggerAction("Only JPEG, PNG, WEBP, or GIF images are allowed.");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      triggerAction("Image must be 5 MB or smaller.");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!dataUrl) return;
+      setCoverPreviewUrl(dataUrl);
+
+      if (!isAuthenticated) {
+        triggerAction("Cover preview loaded locally (sign in as Auditor to persist)");
+        return;
+      }
+
+      setUploadingCover(true);
+      try {
+        const asset = await apiClient.auditor.uploadMediaFile({
+          filename: file.name,
+          mimeType: file.type as (typeof allowed)[number],
+          dataBase64: dataUrl,
+          altText: title,
+        });
+        setFeaturedImageId(asset.id);
+        triggerAction(`Cover image uploaded (${Math.round(asset.sizeBytes / 1024)} KB)`);
+      } catch (err) {
+        triggerAction(
+          err instanceof ApiClientError ? err.message : "Image upload failed.",
+        );
+      } finally {
+        setUploadingCover(false);
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   return (
@@ -360,6 +419,38 @@ export default function AuditorArticleComposerPage() {
             <p className="text-[11px] text-[var(--text-muted)]">
               Only categories assigned to your auditor profile are selectable.
             </p>
+          </div>
+
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
+            <h2 className="text-sm font-bold text-[var(--text-primary)] uppercase tracking-wider">
+              Featured Cover Image
+            </h2>
+            {coverPreviewUrl && (
+              <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={coverPreviewUrl}
+                  alt="Selected article cover preview"
+                  className="aspect-[16/9] w-full object-cover"
+                />
+              </div>
+            )}
+            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-3 text-xs font-semibold text-[var(--text-secondary)] hover:border-[var(--brand-teal)] hover:text-[var(--text-primary)]">
+              <ImagePlus className="h-4 w-4" aria-hidden="true" />
+              <span>
+                {uploadingCover
+                  ? "Validating magic bytes & uploading..."
+                  : featuredImageId
+                    ? "Replace cover image"
+                    : "Upload cover image (JPEG, PNG, WEBP, GIF ≤ 5 MB)"}
+              </span>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                onChange={handleCoverUpload}
+                className="sr-only"
+              />
+            </label>
           </div>
 
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">

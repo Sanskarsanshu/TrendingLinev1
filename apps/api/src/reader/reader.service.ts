@@ -8,18 +8,22 @@ import {
   buildPaginationMeta,
   normalizePagination,
 } from "../common/utils/pagination";
+import { MediaStorageService } from "../media/media-storage.service";
 import { verifyUnsubscribeToken } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import type {
   NotificationPreferenceDto,
   UpdateInterestsDto,
   UpdateProfileDto,
+  UploadAvatarDto,
 } from "./reader.dto";
 
 @Injectable()
 export class ReaderService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(MediaStorageService)
+    private readonly mediaStorage: MediaStorageService,
   ) {}
 
   async getProfile(userId: string) {
@@ -67,6 +71,28 @@ export class ReaderService {
         profileImageUrl: true,
       },
     });
+  }
+
+  async uploadAvatar(userId: string, dto: UploadAvatarDto) {
+    const asset = await this.mediaStorage.uploadImage(userId, {
+      filename: dto.filename,
+      mimeType: dto.mimeType,
+      dataBase64: dto.dataBase64,
+      altText: "User profile avatar",
+    });
+
+    const user = await this.prisma.user.update({
+      where: { id: userId },
+      data: { profileImageUrl: asset.publicUrl },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        profileImageUrl: true,
+      },
+    });
+
+    return { asset, user };
   }
 
   async getInterests(userId: string) {

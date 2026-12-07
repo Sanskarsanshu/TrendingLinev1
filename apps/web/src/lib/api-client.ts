@@ -172,10 +172,10 @@ export interface AuthUserSummary {
   mustChangePassword?: boolean;
 }
 
-export interface AuthMeResponse {
-  user: AuthUserSummary;
+export interface AuthMeResponse extends AuthUserSummary {
   permissions: AuditorPermissionKey[];
   assignedCategories: Array<{ id: string; name: string; slug: string }>;
+  oauthAccounts?: Array<{ provider: string; providerEmail: string | null }>;
 }
 
 export interface LoginResponse {
@@ -261,6 +261,66 @@ export const apiClient = {
           skipAuthRefresh: true,
         },
       );
+      return res.data;
+    },
+    async verifyEmail(token: string) {
+      const res = await rawFetch<{ verified: boolean }>("/auth/verify-email", {
+        method: "POST",
+        body: { token },
+        skipAuthRefresh: true,
+      });
+      return res.data;
+    },
+    async forgotPassword(email: string) {
+      const res = await rawFetch<{ message: string }>("/auth/forgot-password", {
+        method: "POST",
+        body: { email },
+        skipAuthRefresh: true,
+      });
+      return res.data;
+    },
+    async resetPassword(token: string, newPassword: string) {
+      const res = await rawFetch<{ reset: boolean }>("/auth/reset-password", {
+        method: "POST",
+        body: { token, newPassword },
+        skipAuthRefresh: true,
+      });
+      return res.data;
+    },
+    async acceptAuditorInvite(payload: {
+      token: string;
+      password: string;
+      name?: string;
+    }) {
+      const res = await rawFetch<{ activated: boolean }>(
+        "/auth/auditor/accept-invite",
+        {
+          method: "POST",
+          body: payload,
+          skipAuthRefresh: true,
+        },
+      );
+      return res.data;
+    },
+    async setupMfa() {
+      const res = await rawFetch<{
+        otpauthUri: string;
+        manualKey: string;
+        recoveryCodes: string[];
+      }>("/auth/mfa/setup", { method: "POST" });
+      return res.data;
+    },
+    async verifyMfa(code: string) {
+      const res = await rawFetch<{ mfaEnabled: boolean; accessToken: string }>(
+        "/auth/mfa/verify",
+        {
+          method: "POST",
+          body: { code },
+        },
+      );
+      if (res.data.accessToken) {
+        setAccessToken(res.data.accessToken);
+      }
       return res.data;
     },
     async me() {
@@ -534,6 +594,20 @@ export const apiClient = {
           body: payload,
         })
       ).data,
+    uploadAvatar: async (payload: {
+      filename: string;
+      mimeType: "image/jpeg" | "image/png" | "image/webp" | "image/gif";
+      dataBase64: string;
+    }) =>
+      (
+        await rawFetch<{
+          asset: { id: string; publicUrl: string };
+          user: { id: string; profileImageUrl: string | null };
+        }>("/users/me/avatar", {
+          method: "POST",
+          body: payload,
+        })
+      ).data,
   },
 
   auditor: {
@@ -578,6 +652,7 @@ export const apiClient = {
       excerpt?: string | null;
       contentJson: unknown;
       primaryCategoryId: string;
+      featuredImageId?: string | null;
       seoTitle?: string | null;
       metaDescription?: string | null;
     }) =>
@@ -589,6 +664,24 @@ export const apiClient = {
             body: payload,
           },
         )
+      ).data,
+    uploadMediaFile: async (payload: {
+      filename: string;
+      mimeType: "image/jpeg" | "image/png" | "image/webp" | "image/gif";
+      dataBase64: string;
+      altText?: string;
+      caption?: string;
+    }) =>
+      (
+        await rawFetch<{
+          id: string;
+          publicUrl: string;
+          mimeType: string;
+          sizeBytes: number;
+        }>("/auditor/media/upload-file", {
+          method: "POST",
+          body: payload,
+        })
       ).data,
     publishArticle: async (id: string) =>
       (

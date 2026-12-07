@@ -52,6 +52,15 @@ export const RegisterMediaAssetSchema = z.object({
 });
 export type RegisterMediaAssetDto = z.infer<typeof RegisterMediaAssetSchema>;
 
+export const UploadMediaFileSchema = z.object({
+  filename: z.string().trim().min(1).max(200),
+  mimeType: z.enum(["image/jpeg", "image/png", "image/webp", "image/gif"]),
+  dataBase64: z.string().min(8).max(7_500_000),
+  altText: z.string().trim().max(300).optional(),
+  caption: z.string().trim().max(500).optional(),
+});
+export type UploadMediaFileDto = z.infer<typeof UploadMediaFileSchema>;
+
 export const ModerateCommentSchema = z.object({
   status: z.enum(["VISIBLE", "HIDDEN"]),
   reason: z.string().trim().min(3).max(500),

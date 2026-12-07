@@ -43,3 +43,10 @@ export const NotificationPreferenceSchema = z.object({
 export type NotificationPreferenceDto = z.infer<
   typeof NotificationPreferenceSchema
 >;
+
+export const UploadAvatarSchema = z.object({
+  filename: z.string().trim().min(1).max(200),
+  mimeType: z.enum(["image/jpeg", "image/png", "image/webp", "image/gif"]),
+  dataBase64: z.string().min(8).max(7_500_000),
+});
+export type UploadAvatarDto = z.infer<typeof UploadAvatarSchema>;

@@ -306,7 +306,7 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
                   Password
                 </label>
                 <Link
-                  href="/login"
+                  href="/forgot-password"
                   className="text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 >
                   Forgot password?

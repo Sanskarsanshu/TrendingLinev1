@@ -12,9 +12,11 @@ import { PermissionsGuard } from "./common/guards/permissions.guard";
 import { RolesGuard } from "./common/guards/roles.guard";
 import { ContentModule } from "./content/content.module";
 import { HealthController } from "./health/health.controller";
+import { MediaModule } from "./media/media.module";
 import { NotificationsModule } from "./notifications/notifications.module";
 import { PrismaModule } from "./prisma/prisma.module";
 import { ReaderModule } from "./reader/reader.module";
+import { WorkersModule } from "./workers/workers.module";
 
 @Module({
   imports: [
@@ -28,6 +30,8 @@ import { ReaderModule } from "./reader/reader.module";
     ReaderModule,
     AuditorModule,
     AdsModule,
+    MediaModule,
+    WorkersModule,
   ],
   controllers: [HealthController],
   providers: [

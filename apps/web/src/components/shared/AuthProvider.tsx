@@ -43,9 +43,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loadMe = React.useCallback(async () => {
     try {
       const me = await apiClient.auth.me();
-      setUser(me.user);
-      setPermissions(me.permissions);
-      setAssignedCategories(me.assignedCategories);
+      setUser({
+        id: me.id,
+        name: me.name,
+        email: me.email,
+        role: me.role,
+        status: me.status,
+        designation: me.designation,
+        bio: me.bio,
+        profileImageUrl: me.profileImageUrl,
+        mfaEnabled: me.mfaEnabled,
+        mustChangePassword: me.mustChangePassword,
+      });
+      setPermissions(me.permissions ?? []);
+      setAssignedCategories(me.assignedCategories ?? []);
     } catch {
       setUser(null);
       setPermissions([]);

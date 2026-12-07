@@ -1,0 +1,271 @@
+import {
+  Inject,
+  Injectable,
+  Logger,
+  type OnModuleDestroy,
+  type OnModuleInit,
+} from "@nestjs/common";
+import { loadEnv } from "../config/env";
+import {
+  NotificationsService,
+  signUnsubscribeToken,
+} from "../notifications/notifications.service";
+import { PrismaService } from "../prisma/prisma.service";
+import {
+  buildArticlePublishedEmail,
+  EmailTransportService,
+} from "./email-transport.service";
+
+@Injectable()
+export class BackgroundWorkerService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(BackgroundWorkerService.name);
+  private schedulerTimer: NodeJS.Timeout | null = null;
+  private outboxTimer: NodeJS.Timeout | null = null;
+
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(NotificationsService)
+    private readonly notificationsService: NotificationsService,
+    @Inject(EmailTransportService)
+    private readonly emailTransport: EmailTransportService,
+  ) {}
+
+  onModuleInit(): void {
+    const env = loadEnv();
+    if (!env.ENABLE_BACKGROUND_WORKERS || env.NODE_ENV === "test") {
+      return;
+    }
+
+    this.schedulerTimer = setInterval(() => {
+      void this.publishDueScheduledArticles().catch((err) => {
+        this.logger.warn(
+          `Scheduled publisher tick failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      });
+    }, 60_000);
+    this.schedulerTimer.unref();
+
+    this.outboxTimer = setInterval(() => {
+      void this.drainPendingOutboxEvents()
+        .then(() => this.dispatchQueuedEmailJobs())
+        .catch((err) => {
+          this.logger.warn(
+            `Outbox/email worker tick failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        });
+    }, 15_000);
+    this.outboxTimer.unref();
+  }
+
+  onModuleDestroy(): void {
+    if (this.schedulerTimer) {
+      clearInterval(this.schedulerTimer);
+      this.schedulerTimer = null;
+    }
+    if (this.outboxTimer) {
+      clearInterval(this.outboxTimer);
+      this.outboxTimer = null;
+    }
+  }
+
+  async publishDueScheduledArticles(
+    now = new Date(),
+  ): Promise<{ publishedCount: number }> {
+    const dueArticles = await this.prisma.article.findMany({
+      where: {
+        status: "SCHEDULED",
+        deletedAt: null,
+        scheduledAt: { lte: now },
+      },
+      select: {
+        id: true,
+        title: true,
+        slug: true,
+        authorId: true,
+        primaryCategoryId: true,
+      },
+      take: 25,
+    });
+
+    let publishedCount = 0;
+
+    for (const art of dueArticles) {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.article.update({
+          where: { id: art.id },
+          data: {
+            status: "PUBLISHED",
+            publishedAt: now,
+            scheduledAt: null,
+          },
+        });
+
+        await tx.outboxEvent.create({
+          data: {
+            eventType: "ARTICLE_PUBLISHED",
+            aggregateId: art.id,
+            payload: {
+              articleId: art.id,
+              authorId: art.authorId,
+              primaryCategoryId: art.primaryCategoryId,
+              title: art.title,
+              slug: art.slug,
+            },
+            status: "PENDING",
+          },
+        });
+      });
+
+      publishedCount += 1;
+    }
+
+    return { publishedCount };
+  }
+
+  async drainPendingOutboxEvents(
+    limit = 20,
+  ): Promise<{ processedCount: number }> {
+    const events = await this.prisma.outboxEvent.findMany({
+      where: {
+        eventType: "ARTICLE_PUBLISHED",
+        OR: [
+          { status: "PENDING" },
+          { status: "FAILED", attempts: { lt: 5 } },
+        ],
+      },
+      orderBy: { createdAt: "asc" },
+      take: limit,
+    });
+
+    let processedCount = 0;
+    for (const evt of events) {
+      try {
+        await this.notificationsService.processArticlePublishedEvent(evt.id);
+        processedCount += 1;
+      } catch (err) {
+        this.logger.warn(
+          `Outbox event ${evt.id} retry deferred: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+
+    return { processedCount };
+  }
+
+  async dispatchQueuedEmailJobs(
+    limit = 25,
+    now = new Date(),
+  ): Promise<{
+    sent: number;
+    suppressed: number;
+    retried: number;
+    failed: number;
+  }> {
+    const env = loadEnv();
+    const jobs = await this.prisma.emailJob.findMany({
+      where: {
+        status: "QUEUED",
+        OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }],
+      },
+      orderBy: { createdAt: "asc" },
+      take: limit,
+      include: {
+        article: {
+          select: {
+            title: true,
+            slug: true,
+            author: { select: { name: true } },
+            primaryCategory: { select: { name: true, slug: true } },
+          },
+        },
+      },
+    });
+
+    let sent = 0;
+    let suppressed = 0;
+    let retried = 0;
+    let failed = 0;
+
+    for (const job of jobs) {
+      const normalizedEmail = job.recipientEmailSnapshot.trim().toLowerCase();
+      const suppression = await this.prisma.emailSuppression.findUnique({
+        where: { email: normalizedEmail },
+      });
+
+      if (suppression) {
+        await this.prisma.emailJob.update({
+          where: { id: job.id },
+          data: { status: "SUPPRESSED", lastErrorCode: suppression.reason },
+        });
+        suppressed += 1;
+        continue;
+      }
+
+      const token = signUnsubscribeToken(
+        job.recipientUserId ?? "guest",
+        normalizedEmail,
+      );
+      const unsubscribeUrl = `${env.API_URL}/api/v1/email/unsubscribe?token=${encodeURIComponent(token)}`;
+      const articleUrl = job.article
+        ? `${env.WEB_URL}/articles/${job.article.primaryCategory.slug}/${job.article.slug}`
+        : env.WEB_URL;
+
+      const emailPayload = buildArticlePublishedEmail({
+        articleTitle: job.article?.title ?? "TrendingLines Editorial Update",
+        articleUrl,
+        authorName: job.article?.author.name ?? "TrendingLines Desk",
+        categoryName: job.article?.primaryCategory.name ?? "Edition",
+        unsubscribeUrl,
+      });
+
+      try {
+        const result = await this.emailTransport.sendEmail({
+          to: normalizedEmail,
+          subject: emailPayload.subject,
+          html: emailPayload.html,
+          text: emailPayload.text,
+          idempotencyKey: job.idempotencyKey,
+        });
+
+        await this.prisma.emailJob.update({
+          where: { id: job.id },
+          data: {
+            status: "SENT",
+            sentAt: now,
+            providerMessageId: result.providerMessageId,
+            attemptCount: { increment: 1 },
+          },
+        });
+        sent += 1;
+      } catch (err) {
+        const nextAttempt = job.attemptCount + 1;
+        const errCode = err instanceof Error ? err.message : "EMAIL_SEND_ERROR";
+        if (nextAttempt >= 5) {
+          await this.prisma.emailJob.update({
+            where: { id: job.id },
+            data: {
+              status: "FAILED",
+              attemptCount: nextAttempt,
+              lastErrorCode: errCode.slice(0, 120),
+            },
+          });
+          failed += 1;
+        } else {
+          const backoffMs = Math.pow(2, nextAttempt) * 60_000;
+          await this.prisma.emailJob.update({
+            where: { id: job.id },
+            data: {
+              status: "QUEUED",
+              attemptCount: nextAttempt,
+              nextAttemptAt: new Date(now.getTime() + backoffMs),
+              lastErrorCode: errCode.slice(0, 120),
+            },
+          });
+          retried += 1;
+        }
+      }
+    }
+
+    return { sent, suppressed, retried, failed };
+  }
+}

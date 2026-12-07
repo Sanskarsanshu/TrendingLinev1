@@ -2,7 +2,10 @@ import "reflect-metadata";
 import "dotenv/config";
 import { NestFactory } from "@nestjs/core";
 import cookieParser from "cookie-parser";
+import express from "express";
 import helmet from "helmet";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
 import { AppModule } from "./app.module";
 import { HttpExceptionFilter } from "./common/filters/http-exception.filter";
 import { ResponseInterceptor } from "./common/interceptors/response.interceptor";
@@ -15,6 +18,21 @@ async function bootstrap(): Promise<void> {
 
   app.use(helmet());
   app.use(cookieParser());
+  app.use(express.json({ limit: "8mb" }));
+
+  const uploadRoot = path.resolve(env.UPLOAD_DIR);
+  mkdirSync(uploadRoot, { recursive: true });
+  app.use(
+    "/uploads",
+    express.static(uploadRoot, {
+      dotfiles: "deny",
+      index: false,
+      setHeaders: (res) => {
+        res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+      },
+    }),
+  );
 
   app.enableCors({
     origin: [env.WEB_URL],

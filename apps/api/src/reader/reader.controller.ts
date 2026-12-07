@@ -26,11 +26,13 @@ import {
   NotificationPreferenceSchema,
   UpdateInterestsSchema,
   UpdateProfileSchema,
+  UploadAvatarSchema,
   type CategorySubscriptionDto,
   type CreatorSubscriptionDto,
   type NotificationPreferenceDto,
   type UpdateInterestsDto,
   type UpdateProfileDto,
+  type UploadAvatarDto,
 } from "./reader.dto";
 import { ReaderService } from "./reader.service";
 
@@ -51,6 +53,14 @@ export class ReaderController {
     @Body(new ZodValidationPipe(UpdateProfileSchema)) dto: UpdateProfileDto,
   ) {
     return this.readerService.updateProfile(user.id, dto);
+  }
+
+  @Post("users/me/avatar")
+  uploadAvatar(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Body(new ZodValidationPipe(UploadAvatarSchema)) dto: UploadAvatarDto,
+  ) {
+    return this.readerService.uploadAvatar(user.id, dto);
   }
 
   @Roles("READER")

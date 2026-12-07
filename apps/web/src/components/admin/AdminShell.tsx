@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ExternalLink,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Megaphone,
@@ -29,6 +30,7 @@ const ADMIN_NAV = [
   { label: "Moderation Center", href: "/admin/moderation", icon: ShieldAlert },
   { label: "Advertisements", href: "/admin/advertisements", icon: Megaphone },
   { label: "Audit Logs", href: "/admin/audit-logs", icon: ScrollText },
+  { label: "MFA & Security", href: "/admin/security", icon: KeyRound },
 ];
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
