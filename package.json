@@ -4,6 +4,16 @@
   "private": true,
   "description": "TrendingLines — Three-portal digital news, blogging, editorial CMS, and administration platform.",
   "packageManager": "pnpm@10.28.0",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@prisma/client",
+      "@prisma/engines",
+      "prisma",
+      "@tailwindcss/oxide",
+      "esbuild",
+      "sharp"
+    ]
+  },
   "engines": {
     "node": ">=22.0.0",
     "pnpm": ">=10.0.0"

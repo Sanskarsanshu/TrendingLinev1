@@ -1,0 +1,115 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { Search } from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
+import { ARTICLES, CATEGORIES } from "@/lib/mock-data";
+
+export default function SearchPage() {
+  const [query, setQuery] = React.useState("");
+  const [category, setCategory] = React.useState("all");
+
+  const results = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return ARTICLES.filter((a) => {
+      const catMatch = category === "all" || a.categorySlug === category;
+      if (!catMatch) return false;
+      if (!q) return true;
+      return (
+        a.title.toLowerCase().includes(q) ||
+        a.excerpt.toLowerCase().includes(q) ||
+        a.authorName.toLowerCase().includes(q) ||
+        a.tags.some((t) => t.toLowerCase().includes(q))
+      );
+    });
+  }, [query, category]);
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-8 px-4 py-10 sm:px-6">
+      <div className="space-y-2">
+        <Badge tone="navy">Search Archive</Badge>
+        <h1 className="font-serif text-3xl font-semibold text-[var(--text-primary)]">
+          Search Articles, Topics &amp; Creators
+        </h1>
+        <p className="text-sm text-[var(--text-secondary)]">
+          Filter published reporting across titles, tags, categories, and creators.
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 sm:flex-row">
+        <div className="relative flex-1">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
+            aria-hidden="true"
+          />
+          <label htmlFor="search-input" className="sr-only">
+            Search articles
+          </label>
+          <input
+            id="search-input"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search headlines, AI, climate, Tech by Sanskar..."
+            className="h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pl-10 pr-4 text-base sm:text-sm text-[var(--text-primary)] focus:outline-2 focus:outline-[var(--brand-primary)]"
+          />
+        </div>
+
+        <label htmlFor="search-category" className="sr-only">
+          Filter by category
+        </label>
+        <select
+          id="search-category"
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+          className="h-11 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-sm font-medium text-[var(--text-primary)]"
+        >
+          <option value="all">All Categories</option>
+          {CATEGORIES.map((c) => (
+            <option key={c.id} value={c.slug}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {results.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-12 text-center">
+          <p className="text-base font-semibold text-[var(--text-primary)]">
+            No matching articles found
+          </p>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            Try clearing the category filter or searching for another keyword.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <p className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+            {results.length} matching {results.length === 1 ? "story" : "stories"}
+          </p>
+          {results.map((item) => (
+            <Link
+              key={item.id}
+              href={`/articles/${item.categorySlug}/${item.slug}`}
+              className="block rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 hover:border-[var(--brand-primary)]/40 transition-colors"
+            >
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <Badge tone="crimson">{item.categoryName}</Badge>
+                <span className="text-[var(--text-muted)]">
+                  {item.authorName} · {item.publishedAt}
+                </span>
+              </div>
+              <h2 className="mt-2 font-serif text-xl font-semibold text-[var(--text-primary)]">
+                {item.title}
+              </h2>
+              <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
+                {item.excerpt}
+              </p>
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

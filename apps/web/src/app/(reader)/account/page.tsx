@@ -1,0 +1,319 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import {
+  Bell,
+  Bookmark,
+  Check,
+  Mail,
+  Shield,
+  Sparkles,
+  UserRound,
+} from "lucide-react";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { ARTICLES, CATEGORIES, CREATORS } from "@/lib/mock-data";
+
+type Tab = "interests" | "subscriptions" | "bookmarks" | "notifications" | "security";
+
+export default function ReaderAccountPage() {
+  const [tab, setTab] = React.useState<Tab>("interests");
+  const [selectedInterests, setSelectedInterests] = React.useState<string[]>([
+    "technology",
+    "business",
+  ]);
+  const [emailCats, setEmailCats] = React.useState<string[]>(["technology"]);
+  const [followedCreators, setFollowedCreators] = React.useState<string[]>([
+    "cr-sanskar",
+  ]);
+  const [frequency, setFrequency] = React.useState<"INSTANT" | "DAILY_DIGEST" | "WEEKLY_DIGEST">(
+    "INSTANT",
+  );
+
+  const toggleItem = (list: string[], setList: React.Dispatch<React.SetStateAction<string[]>>, id: string) => {
+    setList((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  };
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-8 px-4 py-10 sm:px-6">
+      {/* Header Profile Card */}
+      <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:flex-row sm:items-center">
+        <div className="flex items-center gap-4">
+          <span className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-[#132e57] to-[#175a67] text-lg font-bold text-white">
+            RS
+          </span>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl font-bold text-[var(--text-primary)]">
+                Rahul Sharma
+              </h1>
+              <Badge tone="success">Verified Reader</Badge>
+            </div>
+            <p className="text-xs text-[var(--text-secondary)]">
+              rahul.sharma@example.com · Google OAuth + Password Linked
+            </p>
+          </div>
+        </div>
+        <Link href="/">
+          <Button variant="outline" size="sm">
+            Back to Feed
+          </Button>
+        </Link>
+      </div>
+
+      {/* Navigation Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-[var(--border-subtle)] pb-3">
+        {(
+          [
+            { id: "interests", label: "My Interests", icon: Sparkles },
+            { id: "subscriptions", label: "Subscriptions & Email", icon: Mail },
+            { id: "bookmarks", label: "Saved Articles", icon: Bookmark },
+            { id: "notifications", label: "Notifications", icon: Bell },
+            { id: "security", label: "Profile & Security", icon: Shield },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id)}
+              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+                active
+                  ? "bg-[var(--brand-primary)] text-white"
+                  : "bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]"
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Tab Content */}
+      {tab === "interests" && (
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-5">
+          <div>
+            <h2 className="text-lg font-bold text-[var(--text-primary)]">
+              Personalize Your Homepage Feed
+            </h2>
+            <p className="text-sm text-[var(--text-secondary)]">
+              Explicit interests carry 50% weight in your initial recommendation mix alongside reading history, freshness, and popularity.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {CATEGORIES.map((cat) => {
+              const selected = selectedInterests.includes(cat.slug);
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() =>
+                    toggleItem(selectedInterests, setSelectedInterests, cat.slug)
+                  }
+                  className={`flex items-start justify-between gap-3 rounded-xl border p-4 text-left transition-all ${
+                    selected
+                      ? "border-[var(--brand-primary)] bg-[var(--brand-primary)]/5"
+                      : "border-[var(--border-subtle)] hover:bg-[var(--bg-surface-muted)]"
+                  }`}
+                >
+                  <div>
+                    <p className="text-sm font-bold text-[var(--text-primary)]">
+                      {cat.name}
+                    </p>
+                    <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                      {cat.description}
+                    </p>
+                  </div>
+                  <span
+                    className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
+                      selected
+                        ? "bg-[var(--brand-primary)] text-white"
+                        : "border border-[var(--border-subtle)]"
+                    }`}
+                  >
+                    {selected && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {tab === "subscriptions" && (
+        <section className="grid gap-6 lg:grid-cols-2">
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
+            <h2 className="text-lg font-bold text-[var(--text-primary)]">
+              Category &amp; Creator Subscriptions
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              If an article matches both a subscribed category and a followed creator (e.g., Technology + Tech by Sanskar), our outbox deduplicates delivery so you receive only one email.
+            </p>
+
+            <div className="space-y-2.5">
+              <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                Categories
+              </p>
+              {CATEGORIES.slice(0, 4).map((cat) => {
+                const enabled = emailCats.includes(cat.slug);
+                return (
+                  <div
+                    key={cat.id}
+                    className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] px-4 py-3"
+                  >
+                    <span className="text-sm font-semibold">{cat.name}</span>
+                    <Button
+                      size="sm"
+                      variant={enabled ? "teal" : "outline"}
+                      onClick={() => toggleItem(emailCats, setEmailCats, cat.slug)}
+                    >
+                      {enabled ? "Email Alerts On" : "Subscribe"}
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="space-y-2.5 pt-2">
+              <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                Creators
+              </p>
+              {CREATORS.map((cr) => {
+                const enabled = followedCreators.includes(cr.id);
+                return (
+                  <div
+                    key={cr.id}
+                    className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] px-4 py-3"
+                  >
+                    <div>
+                      <p className="text-sm font-semibold">{cr.name}</p>
+                      <p className="text-xs text-[var(--text-muted)]">{cr.handle}</p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant={enabled ? "primary" : "outline"}
+                      onClick={() =>
+                        toggleItem(followedCreators, setFollowedCreators, cr.id)
+                      }
+                    >
+                      {enabled ? "Following" : "Follow"}
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
+            <h2 className="text-lg font-bold text-[var(--text-primary)]">
+              Email Delivery Preferences
+            </h2>
+            <p className="text-sm text-[var(--text-secondary)]">
+              Choose how often TrendingLines delivers matching publication alerts via Resend.
+            </p>
+            <div className="space-y-2.5">
+              {(
+                [
+                  { id: "INSTANT", label: "Instant Alerts", desc: "Send one deduplicated email as soon as matching stories publish." },
+                  { id: "DAILY_DIGEST", label: "Daily Morning Digest", desc: "One consolidated summary every morning." },
+                  { id: "WEEKLY_DIGEST", label: "Weekly Edition", desc: "Top stories across your topics every Sunday." },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setFrequency(opt.id)}
+                  className={`w-full rounded-xl border p-4 text-left ${
+                    frequency === opt.id
+                      ? "border-[var(--brand-primary)] bg-[var(--brand-primary)]/5"
+                      : "border-[var(--border-subtle)]"
+                  }`}
+                >
+                  <p className="text-sm font-bold text-[var(--text-primary)]">
+                    {opt.label}
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                    {opt.desc}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {tab === "bookmarks" && (
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
+          <h2 className="text-lg font-bold text-[var(--text-primary)]">
+            Saved Articles
+          </h2>
+          <div className="grid gap-4 md:grid-cols-2">
+            {ARTICLES.slice(0, 4).map((a) => (
+              <Link
+                key={a.id}
+                href={`/articles/${a.categorySlug}/${a.slug}`}
+                className="rounded-xl border border-[var(--border-subtle)] p-4 hover:border-[var(--brand-primary)]/40"
+              >
+                <Badge tone="navy">{a.categoryName}</Badge>
+                <h3 className="mt-2 text-base font-bold text-[var(--text-primary)]">
+                  {a.title}
+                </h3>
+                <p className="mt-1 text-xs text-[var(--text-muted)]">
+                  {a.authorName} · {a.publishedAt}
+                </p>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {tab === "notifications" && (
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-3">
+          <h2 className="text-lg font-bold text-[var(--text-primary)]">
+            In-App Notifications
+          </h2>
+          <div className="rounded-xl border border-[var(--border-subtle)] p-4">
+            <p className="text-sm font-semibold text-[var(--text-primary)]">
+              Tech by Sanskar replied to your comment
+            </p>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              &ldquo;Most mid-sized teams start with vLLM for rapid deployment...&rdquo; · 19 mins ago
+            </p>
+          </div>
+          <div className="rounded-xl border border-[var(--border-subtle)] p-4">
+            <p className="text-sm font-semibold text-[var(--text-primary)]">
+              New article in Technology: The Future of Edge AI Inference
+            </p>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              Single deduplicated notification (Technology + Tech by Sanskar) · Today
+            </p>
+          </div>
+        </section>
+      )}
+
+      {tab === "security" && (
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
+          <div className="flex items-center gap-2">
+            <UserRound className="h-5 w-5 text-[var(--brand-primary)]" aria-hidden="true" />
+            <h2 className="text-lg font-bold text-[var(--text-primary)]">
+              Active Sessions &amp; Account Privacy
+            </h2>
+          </div>
+          <p className="text-sm text-[var(--text-secondary)]">
+            Sessions use short-lived access JWTs and rotating HttpOnly refresh tokens. You can revoke active devices or initiate DPDPA-compliant account anonymization here.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <Button variant="outline">Revoke Other Sessions</Button>
+            <Button variant="destructive">Request Account Deletion</Button>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
