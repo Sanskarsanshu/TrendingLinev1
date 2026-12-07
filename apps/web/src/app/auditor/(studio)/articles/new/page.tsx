@@ -14,14 +14,17 @@ import {
   Save,
   Send,
 } from "lucide-react";
-import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
 import { useAuth } from "@/components/shared/AuthProvider";
+import { CorbelSheet } from "@/components/ui/corbel-sales-dashboard";
+import { useAuditorStudio } from "@/components/auditor/AuditorStudioContext";
 import { apiClient, ApiClientError } from "@/lib/api-client";
 import { CATEGORIES } from "@/lib/mock-data";
 
 export default function AuditorArticleComposerPage() {
   const { assignedCategories, isAuthenticated } = useAuth();
+  const { toast, setArticles } = useAuditorStudio();
+  const bodyRef = React.useRef<HTMLTextAreaElement>(null);
+
   const [title, setTitle] = React.useState(
     "Zero-Trust API Gateways for Multi-Portal Newsrooms",
   );
@@ -37,10 +40,9 @@ export default function AuditorArticleComposerPage() {
     "Architecture patterns for secure multi-portal newsroom publishing with NestJS, PostgreSQL, and Next.js.",
   );
   const [scheduleAt, setScheduleAt] = React.useState("");
-  const [format, setFormat] = React.useState<"standard" | "feature" | "photo-essay">(
-    "standard",
-  );
-  const [savedNotice, setSavedNotice] = React.useState<string | null>(null);
+  const [format, setFormat] = React.useState<
+    "standard" | "feature" | "photo-essay"
+  >("standard");
   const [submitting, setSubmitting] = React.useState(false);
   const [featuredImageId, setFeaturedImageId] = React.useState<string | null>(
     null,
@@ -49,6 +51,7 @@ export default function AuditorArticleComposerPage() {
     null,
   );
   const [uploadingCover, setUploadingCover] = React.useState(false);
+  const [previewOpen, setPreviewOpen] = React.useState(false);
 
   const selectableCategories =
     assignedCategories.length > 0
@@ -70,10 +73,10 @@ export default function AuditorArticleComposerPage() {
     .trim()
     .replace(/\s+/g, "-");
 
-  const triggerAction = (msg: string) => {
-    setSavedNotice(msg);
-    setTimeout(() => setSavedNotice(null), 3200);
-  };
+  const wordCount = React.useMemo(
+    () => body.trim().split(/\s+/).filter(Boolean).length,
+    [body],
+  );
 
   const buildContentJson = () => ({
     type: "doc",
@@ -86,21 +89,61 @@ export default function AuditorArticleComposerPage() {
       })),
   });
 
+  const insertSnippet = (snippet: string, label: string) => {
+    const el = bodyRef.current;
+    if (!el) {
+      setBody((prev) => `${prev}${prev.endsWith("\n") ? "" : "\n\n"}${snippet}`);
+      toast(`${label} inserted`);
+      return;
+    }
+    const start = el.selectionStart ?? body.length;
+    const end = el.selectionEnd ?? body.length;
+    const next = `${body.slice(0, start)}${snippet}${body.slice(end)}`;
+    setBody(next);
+    window.requestAnimationFrame(() => {
+      el.focus();
+      const caret = start + snippet.length;
+      el.setSelectionRange(caret, caret);
+    });
+    toast(`${label} inserted`);
+  };
+
   const handleSaveOrPublish = async (mode: "draft" | "publish") => {
+    const chosenCat = selectableCategories.find((c) => c.slug === category);
+    const catName = chosenCat?.name ?? "Technology";
+
     if (!isAuthenticated) {
-      triggerAction(
+      const nextStatus =
+        mode === "draft" ? "DRAFT" : scheduleAt ? "SCHEDULED" : "PUBLISHED";
+      setArticles((prev) => [
+        {
+          id: `local-${Date.now()}`,
+          title: title.trim() || "Untitled Story",
+          slug: computedSlug || "untitled",
+          categorySlug: category,
+          categoryName: catName,
+          status: nextStatus,
+          views: 0,
+          wordCount,
+          updatedLabel: "Just now",
+          scheduledLabel: scheduleAt
+            ? new Date(scheduleAt).toLocaleString()
+            : undefined,
+        },
+        ...prev,
+      ]);
+      toast(
         mode === "draft"
-          ? "Preview Draft saved locally (sign in as Auditor to persist)"
+          ? "Draft saved to Studio queue (preview mode)"
           : scheduleAt
-            ? "Preview scheduled locally"
-            : "Preview published locally",
+            ? "Scheduled release added to Studio queue (preview mode)"
+            : "Published in Studio queue (preview mode)",
       );
       return;
     }
 
-    const chosenCat = selectableCategories.find((c) => c.slug === category);
     if (!chosenCat) {
-      triggerAction("No assigned category selected");
+      toast("No assigned category selected");
       return;
     }
 
@@ -117,22 +160,43 @@ export default function AuditorArticleComposerPage() {
         metaDescription: metaDesc || undefined,
       });
 
+      let finalStatus: "DRAFT" | "SCHEDULED" | "PUBLISHED" = "DRAFT";
       if (mode === "publish") {
         if (scheduleAt) {
           await apiClient.auditor.scheduleArticle(
             created.id,
             new Date(scheduleAt).toISOString(),
           );
-          triggerAction(`Scheduled (${created.slug})`);
+          finalStatus = "SCHEDULED";
+          toast(`Scheduled (${created.slug})`);
         } else {
           await apiClient.auditor.publishArticle(created.id);
-          triggerAction("Published & Outbox notifications queued");
+          finalStatus = "PUBLISHED";
+          toast("Published & Outbox notifications queued");
         }
       } else {
-        triggerAction(`Draft saved + Revision #1 recorded (${created.slug})`);
+        toast(`Draft saved + Revision #1 recorded (${created.slug})`);
       }
+
+      setArticles((prev) => [
+        {
+          id: created.id,
+          title,
+          slug: created.slug,
+          categorySlug: chosenCat.slug,
+          categoryName: chosenCat.name,
+          status: finalStatus,
+          views: 0,
+          wordCount,
+          updatedLabel: "Just now",
+          scheduledLabel: scheduleAt
+            ? new Date(scheduleAt).toLocaleString()
+            : undefined,
+        },
+        ...prev,
+      ]);
     } catch (err) {
-      triggerAction(
+      toast(
         err instanceof ApiClientError
           ? err.message
           : "Failed to save article.",
@@ -153,11 +217,11 @@ export default function AuditorArticleComposerPage() {
       "image/gif",
     ] as const;
     if (!allowed.includes(file.type as (typeof allowed)[number])) {
-      triggerAction("Only JPEG, PNG, WEBP, or GIF images are allowed.");
+      toast("Only JPEG, PNG, WEBP, or GIF images are allowed.");
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
-      triggerAction("Image must be 5 MB or smaller.");
+      toast("Image must be 5 MB or smaller.");
       return;
     }
 
@@ -168,7 +232,7 @@ export default function AuditorArticleComposerPage() {
       setCoverPreviewUrl(dataUrl);
 
       if (!isAuthenticated) {
-        triggerAction("Cover preview loaded locally (sign in as Auditor to persist)");
+        toast("Cover preview loaded locally (sign in as Auditor to persist)");
         return;
       }
 
@@ -181,9 +245,9 @@ export default function AuditorArticleComposerPage() {
           altText: title,
         });
         setFeaturedImageId(asset.id);
-        triggerAction(`Cover image uploaded (${Math.round(asset.sizeBytes / 1024)} KB)`);
+        toast(`Cover image uploaded (${Math.round(asset.sizeBytes / 1024)} KB)`);
       } catch (err) {
-        triggerAction(
+        toast(
           err instanceof ApiClientError ? err.message : "Image upload failed.",
         );
       } finally {
@@ -194,28 +258,15 @@ export default function AuditorArticleComposerPage() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-serif text-2xl font-semibold text-[var(--text-primary)]">
-            Compose Article
-          </h1>
-          <p className="text-sm text-[var(--text-secondary)]">
-            Structured TipTap-ready editor workspace with live Google SERP preview &amp; revision tracking.
-          </p>
-        </div>
-        {savedNotice && <Badge tone="success">{savedNotice}</Badge>}
-      </div>
-
-      {/* 2-Column Workspace (Article creation and publishing system.jpg) */}
-      <div className="grid gap-6 lg:grid-cols-12">
+    <div className="flex flex-col gap-4">
+      <div className="grid gap-4 lg:grid-cols-12">
         {/* Left Main Editor */}
-        <div className="space-y-5 lg:col-span-8">
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
+        <div className="space-y-4 lg:col-span-8">
+          <section className="cb-pane space-y-4 p-5 max-sm:p-4">
             <div className="space-y-1.5">
               <label
                 htmlFor="composer-title"
-                className="text-xs font-bold text-[var(--text-muted)] uppercase"
+                className="cb-faint block text-[11px] font-bold uppercase tracking-wider"
               >
                 Headline
               </label>
@@ -224,14 +275,14 @@ export default function AuditorArticleComposerPage() {
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-3 font-serif text-xl font-semibold text-[var(--text-primary)] focus:outline-2 focus:outline-[var(--brand-teal)]"
+                className="cb-input !h-12 font-serif !text-xl font-semibold"
               />
             </div>
 
             <div className="space-y-1.5">
               <label
                 htmlFor="composer-subtitle"
-                className="text-xs font-bold text-[var(--text-muted)] uppercase"
+                className="cb-faint block text-[11px] font-bold uppercase tracking-wider"
               >
                 Subtitle / Standfirst
               </label>
@@ -240,20 +291,23 @@ export default function AuditorArticleComposerPage() {
                 type="text"
                 value={subtitle}
                 onChange={(e) => setSubtitle(e.target.value)}
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-2.5 text-sm text-[var(--text-secondary)]"
+                className="cb-input text-[13.5px]"
               />
             </div>
 
-            {/* Editor Toolbar (explicit type="button" on every control) */}
-            <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-2">
+            {/* Editor Toolbar */}
+            <div className="cb-well flex flex-wrap items-center gap-1 rounded-[14px] p-1.5">
               {[
-                { label: "Heading 2", icon: Heading2 },
-                { label: "Bold", icon: Bold },
-                { label: "Italic", icon: Italic },
-                { label: "Bullet List", icon: List },
-                { label: "Blockquote", icon: Quote },
-                { label: "Insert Link", icon: Link2 },
-                { label: "Add Media", icon: ImagePlus },
+                { label: "Heading 2", icon: Heading2, snippet: "\n\n## Section Heading\n" },
+                { label: "Bold", icon: Bold, snippet: " **key point**" },
+                { label: "Italic", icon: Italic, snippet: " *emphasis*" },
+                { label: "Bullet List", icon: List, snippet: "\n- Key takeaway" },
+                { label: "Blockquote", icon: Quote, snippet: "\n\n> Editorial quote\n" },
+                {
+                  label: "Insert Link",
+                  icon: Link2,
+                  snippet: " [source](https://trendinglines.com)",
+                },
               ].map((tool) => {
                 const Icon = tool.icon;
                 return (
@@ -262,14 +316,15 @@ export default function AuditorArticleComposerPage() {
                     type="button"
                     aria-label={tool.label}
                     title={tool.label}
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+                    onClick={() => insertSnippet(tool.snippet, tool.label)}
+                    className="cb-muted inline-flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors hover:bg-[var(--cb-glass-3)] hover:text-[var(--cb-text)]"
                   >
-                    <Icon className="h-4 w-4" aria-hidden="true" />
+                    <Icon size={15} aria-hidden="true" />
                   </button>
                 );
               })}
-              <span className="ml-auto px-2 text-[11px] font-medium text-[var(--text-muted)]">
-                TipTap JSON Schema Mode
+              <span className="cb-faint ml-auto px-2.5 text-[11px] font-semibold">
+                {wordCount} words · TipTap JSON Mode
               </span>
             </div>
 
@@ -277,21 +332,22 @@ export default function AuditorArticleComposerPage() {
               Article body
             </label>
             <textarea
+              ref={bodyRef}
               id="composer-body"
               rows={12}
               value={body}
               onChange={(e) => setBody(e.target.value)}
-              className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 text-base leading-relaxed text-[var(--text-primary)] focus:outline-2 focus:outline-[var(--brand-teal)]"
+              className="w-full rounded-[16px] bg-[var(--cb-glass-2)] p-4 text-[15px] leading-relaxed text-[var(--cb-text)] shadow-[inset_0_0_0_1px_var(--cb-line-2)] placeholder:text-[var(--cb-faint)] focus:outline-none focus:shadow-[inset_0_0_0_1.5px_var(--cb-text)]"
             />
-          </div>
+          </section>
 
-          {/* Live Google SERP Preview (reusing Settings.jsx UX concept) */}
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-[var(--text-primary)]">
+          {/* Live Google SERP Preview */}
+          <section className="cb-pane space-y-4 p-5 max-sm:p-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[15px] font-semibold">
                 SEO Metadata &amp; Google SERP Preview
               </h2>
-              <span className="font-mono text-xs text-[var(--text-muted)]">
+              <span className="cb-faint font-mono text-xs">
                 {(seoTitle || title).length}/60 chars
               </span>
             </div>
@@ -303,14 +359,14 @@ export default function AuditorArticleComposerPage() {
                 value={seoTitle}
                 onChange={(e) => setSeoTitle(e.target.value)}
                 placeholder="Custom SEO title (optional)"
-                className="h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-sm"
+                className="cb-input text-[13.5px]"
               />
               <input
                 type="text"
                 aria-label="Canonical slug preview"
                 readOnly
                 value={`/${category}/${computedSlug || "untitled"}`}
-                className="h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3 font-mono text-xs text-[var(--text-secondary)]"
+                className="cb-input cb-well cb-muted font-mono !text-xs"
               />
             </div>
 
@@ -319,48 +375,50 @@ export default function AuditorArticleComposerPage() {
               aria-label="Meta description"
               value={metaDesc}
               onChange={(e) => setMetaDesc(e.target.value)}
-              className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-xs text-[var(--text-secondary)]"
+              className="w-full rounded-[14px] bg-[var(--cb-glass-2)] p-3 text-xs leading-relaxed text-[var(--cb-muted)] shadow-[inset_0_0_0_1px_var(--cb-line-2)] focus:outline-none focus:shadow-[inset_0_0_0_1.5px_var(--cb-text)]"
             />
 
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 space-y-1">
-              <p className="text-xs text-emerald-700 dark:text-emerald-400">
+            <div className="cb-well space-y-1 rounded-[16px] p-4">
+              <p className="text-xs font-medium text-[var(--cb-up)]">
                 https://trendinglines.com/{category}/{computedSlug || "untitled"}
               </p>
-              <p className="text-base font-medium text-blue-700 dark:text-blue-400">
+              <p className="text-[15px] font-semibold text-[var(--cb-primary-ink)]">
                 {seoTitle || title}
               </p>
-              <p className="text-xs text-[var(--text-secondary)]">{metaDesc}</p>
+              <p className="cb-muted text-xs leading-relaxed">{metaDesc}</p>
             </div>
-          </div>
+          </section>
         </div>
 
         {/* Right Publish & Attributes Sidebar */}
-        <aside className="space-y-5 lg:col-span-4">
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
-            <h2 className="text-sm font-bold text-[var(--text-primary)] uppercase tracking-wider">
+        <aside className="space-y-4 lg:col-span-4">
+          <div className="cb-pane space-y-4 p-5 max-sm:p-4">
+            <h2 className="cb-faint text-xs font-bold uppercase tracking-wider">
               Publish Controls
             </h2>
-            <div className="space-y-2 text-xs text-[var(--text-secondary)]">
-              <p>
-                Status: <strong className="text-[var(--text-primary)]">Draft</strong>
-              </p>
-              <p>
-                Visibility: <strong className="text-[var(--text-primary)]">Public upon publish</strong>
-              </p>
-              <p>
-                Notification Outbox:{" "}
-                <strong className="text-[var(--brand-teal)]">
+            <div className="cb-well space-y-1.5 rounded-[14px] p-3.5 text-xs">
+              <div className="flex justify-between">
+                <span className="cb-faint">Status</span>
+                <strong>Draft</strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="cb-faint">Visibility</span>
+                <strong>Public upon publish</strong>
+              </div>
+              <div className="flex justify-between">
+                <span className="cb-faint">Outbox</span>
+                <strong className="text-[var(--cb-primary-ink)]">
                   Deduplicated async queue
                 </strong>
-              </p>
+              </div>
             </div>
 
             <div className="space-y-1.5">
               <label
                 htmlFor="schedule-at"
-                className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]"
+                className="cb-muted flex items-center gap-1.5 text-xs font-semibold"
               >
-                <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                <Calendar size={14} aria-hidden="true" />
                 Schedule Publication (Optional)
               </label>
               <input
@@ -368,65 +426,76 @@ export default function AuditorArticleComposerPage() {
                 type="datetime-local"
                 value={scheduleAt}
                 onChange={(e) => setScheduleAt(e.target.value)}
-                className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-xs"
+                className="cb-input text-xs"
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2 pt-2">
-              <Button
-                variant="outline"
-                iconLeft={<Save />}
-                loading={submitting}
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                disabled={submitting}
                 onClick={() => void handleSaveOrPublish("draft")}
+                className="cb-btn disabled:opacity-60"
               >
+                <Save size={15} aria-hidden="true" />
                 Save Draft
-              </Button>
-              <Button
-                variant="outline"
-                iconLeft={<Eye />}
-                onClick={() => triggerAction("Private preview ready")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewOpen(true)}
+                className="cb-btn"
               >
+                <Eye size={15} aria-hidden="true" />
                 Preview
-              </Button>
+              </button>
             </div>
-            <Button
-              variant="teal"
-              className="w-full"
-              iconLeft={<Send />}
-              loading={submitting}
+
+            <button
+              type="button"
+              disabled={submitting}
               onClick={() => void handleSaveOrPublish("publish")}
+              className="cb-btn cb-btn-ink w-full disabled:opacity-60"
             >
-              {scheduleAt ? "Schedule Article" : "Publish Now"}
-            </Button>
+              <Send size={15} aria-hidden="true" />
+              {submitting
+                ? "Submitting..."
+                : scheduleAt
+                  ? "Schedule Article"
+                  : "Publish Now"}
+            </button>
           </div>
 
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
-            <h2 className="text-sm font-bold text-[var(--text-primary)] uppercase tracking-wider">
+          <div className="cb-pane space-y-3 p-5 max-sm:p-4">
+            <h2 className="cb-faint text-xs font-bold uppercase tracking-wider">
               Assigned Category Scope
             </h2>
             <select
               aria-label="Primary category"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-sm"
+              className="cb-input text-[13.5px]"
             >
               {selectableCategories.map((c) => (
-                <option key={c.id} value={c.slug}>
+                <option
+                  key={c.id}
+                  value={c.slug}
+                  className="bg-[var(--cb-surface)]"
+                >
                   {c.name} (Assigned)
                 </option>
               ))}
             </select>
-            <p className="text-[11px] text-[var(--text-muted)]">
+            <p className="cb-faint text-[11.5px]">
               Only categories assigned to your auditor profile are selectable.
             </p>
           </div>
 
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
-            <h2 className="text-sm font-bold text-[var(--text-primary)] uppercase tracking-wider">
+          <div className="cb-pane space-y-3 p-5 max-sm:p-4">
+            <h2 className="cb-faint text-xs font-bold uppercase tracking-wider">
               Featured Cover Image
             </h2>
             {coverPreviewUrl && (
-              <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)]">
+              <div className="overflow-hidden rounded-[14px] border border-[var(--cb-line)]">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={coverPreviewUrl}
@@ -435,14 +504,14 @@ export default function AuditorArticleComposerPage() {
                 />
               </div>
             )}
-            <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-3 text-xs font-semibold text-[var(--text-secondary)] hover:border-[var(--brand-teal)] hover:text-[var(--text-primary)]">
-              <ImagePlus className="h-4 w-4" aria-hidden="true" />
+            <label className="cb-well flex cursor-pointer items-center justify-center gap-2 rounded-[14px] border border-dashed border-[var(--cb-line-2)] px-4 py-3 text-center text-xs font-semibold transition-colors hover:bg-[var(--cb-glass-2)]">
+              <ImagePlus size={16} aria-hidden="true" />
               <span>
                 {uploadingCover
                   ? "Validating magic bytes & uploading..."
                   : featuredImageId
                     ? "Replace cover image"
-                    : "Upload cover image (JPEG, PNG, WEBP, GIF ≤ 5 MB)"}
+                    : "Upload cover (JPEG, PNG, WEBP, GIF <= 5 MB)"}
               </span>
               <input
                 type="file"
@@ -453,11 +522,11 @@ export default function AuditorArticleComposerPage() {
             </label>
           </div>
 
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
-            <h2 className="text-sm font-bold text-[var(--text-primary)] uppercase tracking-wider">
+          <div className="cb-pane space-y-3 p-5 max-sm:p-4">
+            <h2 className="cb-faint text-xs font-bold uppercase tracking-wider">
               Editorial Format
             </h2>
-            <div className="space-y-2 text-sm">
+            <div className="space-y-2 text-[13px]">
               {(
                 [
                   { id: "standard", label: "Standard News Report" },
@@ -467,7 +536,11 @@ export default function AuditorArticleComposerPage() {
               ).map((f) => (
                 <label
                   key={f.id}
-                  className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-[var(--border-subtle)] px-3 py-2"
+                  className={`flex cursor-pointer items-center gap-2.5 rounded-[12px] px-3 py-2.5 transition-colors ${
+                    format === f.id
+                      ? "bg-[var(--cb-primary-soft)] font-semibold text-[var(--cb-primary-ink)]"
+                      : "cb-well hover:bg-[var(--cb-glass-2)]"
+                  }`}
                 >
                   <input
                     type="radio"
@@ -482,6 +555,61 @@ export default function AuditorArticleComposerPage() {
           </div>
         </aside>
       </div>
+
+      {/* Live Article Preview Sheet */}
+      <CorbelSheet
+        open={previewOpen}
+        onClose={() => setPreviewOpen(false)}
+        title="Article Preview"
+        footer={
+          <div className="flex w-full items-center justify-between gap-2">
+            <span className="cb-faint text-xs">
+              {wordCount} words · {format}
+            </span>
+            <button
+              type="button"
+              className="cb-btn cb-btn-ink"
+              onClick={() => setPreviewOpen(false)}
+            >
+              Back to Editor
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          <div className="flex items-center gap-2">
+            <span className="rounded-full bg-[var(--cb-primary-soft)] px-3 py-1 text-xs font-semibold text-[var(--cb-primary-ink)]">
+              {selectableCategories.find((c) => c.slug === category)?.name ??
+                "Technology"}
+            </span>
+            <span className="cb-faint font-mono text-xs">
+              /{category}/{computedSlug || "untitled"}
+            </span>
+          </div>
+          {coverPreviewUrl && (
+            <div className="overflow-hidden rounded-[14px] border border-[var(--cb-line)]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={coverPreviewUrl}
+                alt="Cover preview"
+                className="aspect-[16/9] w-full object-cover"
+              />
+            </div>
+          )}
+          <h3 className="font-serif text-xl font-bold leading-snug">
+            {title || "Untitled Story"}
+          </h3>
+          {subtitle && <p className="cb-muted text-sm">{subtitle}</p>}
+          <div className="space-y-3 border-t border-[var(--cb-line)] pt-3 text-sm leading-relaxed">
+            {body
+              .split(/\n\n+/)
+              .filter((p) => p.trim())
+              .map((para, idx) => (
+                <p key={idx}>{para.trim()}</p>
+              ))}
+          </div>
+        </div>
+      </CorbelSheet>
     </div>
   );
 }

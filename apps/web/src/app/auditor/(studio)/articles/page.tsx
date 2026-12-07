@@ -2,199 +2,377 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Plus, Search } from "lucide-react";
-import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
+import { Check, Eye, PenSquare, Search } from "lucide-react";
 import { useAuth } from "@/components/shared/AuthProvider";
-import { apiClient } from "@/lib/api-client";
-import { ARTICLES, CATEGORIES } from "@/lib/mock-data";
+import {
+  CorbelSegmented,
+  CorbelSheet,
+} from "@/components/ui/corbel-sales-dashboard";
+import {
+  STAGE_DOT,
+  STAGE_FLOW,
+  STAGE_LABEL,
+  useAuditorStudio,
+  type PipelineStage,
+} from "@/components/auditor/AuditorStudioContext";
+import { apiClient, ApiClientError } from "@/lib/api-client";
+import { CATEGORIES } from "@/lib/mock-data";
 
 export default function AuditorArticlesPage() {
-  const { isAuthenticated } = useAuth();
-  const [search, setSearch] = React.useState("");
-  const [statusFilter, setStatusFilter] = React.useState("ALL");
+  const { isAuthenticated, assignedCategories } = useAuth();
+  const { articles, setArticles, toast } = useAuditorStudio();
+  const [stageFilter, setStageFilter] = React.useState<"ALL" | PipelineStage>(
+    "ALL",
+  );
   const [categoryFilter, setCategoryFilter] = React.useState("ALL");
-  const [liveRows, setLiveRows] = React.useState<
-    Array<{
-      id: string;
-      title: string;
-      slug: string;
-      categorySlug: string;
-      categoryName: string;
-      editorialStatus: string;
-      views: number;
-    }> | null
+  const [search, setSearch] = React.useState("");
+  const [selectedArticleId, setSelectedArticleId] = React.useState<
+    string | null
   >(null);
+  const [advancing, setAdvancing] = React.useState(false);
 
-  React.useEffect(() => {
-    if (!isAuthenticated) return;
-    apiClient.auditor
-      .listArticles({
-        status: statusFilter === "ALL" ? undefined : statusFilter,
-        search: search || undefined,
-      })
-      .then((res) => {
-        setLiveRows(
-          res.data.map((a) => ({
-            id: a.id,
-            title: a.title,
-            slug: a.slug,
-            categorySlug: a.primaryCategory.slug,
-            categoryName: a.primaryCategory.name,
-            editorialStatus: a.status,
-            views: a._count.views,
-          })),
-        );
-      })
-      .catch(() => undefined);
-  }, [isAuthenticated, statusFilter, search]);
+  const stageCounts: Partial<Record<"ALL" | PipelineStage, number>> =
+    React.useMemo(
+      () => ({
+        ALL: articles.length,
+        DRAFT: articles.filter((a) => a.status === "DRAFT").length,
+        IN_REVIEW: articles.filter((a) => a.status === "IN_REVIEW").length,
+        SCHEDULED: articles.filter((a) => a.status === "SCHEDULED").length,
+        PUBLISHED: articles.filter((a) => a.status === "PUBLISHED").length,
+      }),
+      [articles],
+    );
 
-  const rows = (
-    liveRows ??
-    ARTICLES.map((a, idx) => ({
-      id: a.id,
-      title: a.title,
-      slug: a.slug,
-      categorySlug: a.categorySlug,
-      categoryName: a.categoryName,
-      editorialStatus:
-        idx === 4 ? "DRAFT" : idx === 5 ? "SCHEDULED" : "PUBLISHED",
-      views: a.views,
-    }))
-  ).filter((row) => {
-    const matchQ =
+  const categoryOptions =
+    assignedCategories.length > 0 ? assignedCategories : CATEGORIES;
+
+  const filteredArticles = articles.filter((a) => {
+    const okStage = stageFilter === "ALL" || a.status === stageFilter;
+    const okCat =
+      categoryFilter === "ALL" || a.categorySlug === categoryFilter;
+    const okSearch =
       !search.trim() ||
-      row.title.toLowerCase().includes(search.toLowerCase()) ||
-      row.slug.toLowerCase().includes(search.toLowerCase());
-    const matchStatus =
-      statusFilter === "ALL" || row.editorialStatus === statusFilter;
-    const matchCat =
-      categoryFilter === "ALL" || row.categorySlug === categoryFilter;
-    return matchQ && matchStatus && matchCat;
+      `${a.title} ${a.categoryName} ${a.slug}`
+        .toLowerCase()
+        .includes(search.trim().toLowerCase());
+    return okStage && okCat && okSearch;
   });
 
+  const selectedArticle =
+    articles.find((a) => a.id === selectedArticleId) ?? null;
+
+  const advanceStage = async (id: string) => {
+    const current = articles.find((a) => a.id === id);
+    if (!current) return;
+    const nextIdx = STAGE_FLOW.indexOf(current.status) + 1;
+    const nextStage = STAGE_FLOW[nextIdx];
+    if (!nextStage) return;
+
+    setAdvancing(true);
+    try {
+      if (
+        isAuthenticated &&
+        nextStage === "PUBLISHED" &&
+        !id.startsWith("kb-") &&
+        !id.startsWith("art-") &&
+        !id.startsWith("local-")
+      ) {
+        await apiClient.auditor.publishArticle(id);
+      }
+      setArticles((prev) =>
+        prev.map((a) =>
+          a.id === id
+            ? { ...a, status: nextStage, updatedLabel: "Just now" }
+            : a,
+        ),
+      );
+      toast(`Moved to ${STAGE_LABEL[nextStage]}`);
+    } catch (err) {
+      toast(
+        err instanceof ApiClientError
+          ? err.message
+          : "Failed to update article stage.",
+      );
+    } finally {
+      setAdvancing(false);
+    }
+  };
+
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <h1 className="font-serif text-2xl font-semibold text-[var(--text-primary)]">
-            Articles &amp; Drafts
-          </h1>
-          <p className="text-sm text-[var(--text-secondary)]">
-            Manage published stories, drafts, scheduled releases, and SEO slugs within your assigned scope.
-          </p>
-        </div>
-        <Link href="/auditor/articles/new">
-          <Button variant="teal" iconLeft={<Plus />}>
-            New Post
-          </Button>
-        </Link>
-      </div>
+    <div className="flex flex-col gap-4">
+      {/* Toolbar: Stage Segmented Tabs + Category Select + Search + New Article */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <CorbelSegmented
+          tabs
+          label="Editorial stage"
+          items={[
+            { id: "ALL", label: "All" },
+            { id: "DRAFT", label: "Drafts" },
+            { id: "IN_REVIEW", label: "In review" },
+            { id: "SCHEDULED", label: "Scheduled" },
+            { id: "PUBLISHED", label: "Published" },
+          ]}
+          counts={stageCounts}
+          value={stageFilter}
+          onChange={(s) => setStageFilter(s as "ALL" | PipelineStage)}
+        />
 
-      {/* 5-Filter Bar (Auditor Dashboard & Content Management System.jpg) */}
-      <div className="grid gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 md:grid-cols-4">
-        <div className="relative md:col-span-2">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search title or /slug..."
-            className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pl-9 pr-3 text-sm"
-          />
-        </div>
-
-        <select
-          aria-label="Filter by status"
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-sm"
-        >
-          <option value="ALL">All statuses</option>
-          <option value="PUBLISHED">Published</option>
-          <option value="DRAFT">Draft</option>
-          <option value="SCHEDULED">Scheduled</option>
-        </select>
-
-        <select
-          aria-label="Filter by category"
-          value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
-          className="h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-sm"
-        >
-          <option value="ALL">All categories</option>
-          {CATEGORIES.map((c) => (
-            <option key={c.id} value={c.slug}>
-              {c.name}
+        <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto sm:flex-1 sm:justify-end">
+          <select
+            aria-label="Filter by category"
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="cb-input w-auto min-w-[140px] rounded-full text-[13px]"
+          >
+            <option value="ALL" className="bg-[var(--cb-surface)]">
+              All categories
             </option>
-          ))}
-        </select>
+            {categoryOptions.map((c) => (
+              <option
+                key={c.id}
+                value={c.slug}
+                className="bg-[var(--cb-surface)]"
+              >
+                {c.name}
+              </option>
+            ))}
+          </select>
+
+          <label className="relative min-w-[200px] flex-1 sm:max-w-xs">
+            <span className="sr-only">Search articles</span>
+            <Search
+              size={16}
+              className="cb-faint pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              className="cb-input rounded-full pl-9 text-[13px]"
+              placeholder="Search title or /slug..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </label>
+
+          <Link href="/auditor/articles/new" className="cb-btn cb-btn-ink">
+            <PenSquare size={15} aria-hidden="true" />
+            New Article
+          </Link>
+        </div>
       </div>
 
-      {/* Articles Table */}
-      <div className="overflow-x-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-        <table className="w-full min-w-[720px] text-left text-sm">
-          <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] text-[11px] font-bold tracking-wider text-[var(--text-muted)] uppercase">
-            <tr>
-              <th className="px-5 py-3.5">Title &amp; Canonical Slug</th>
-              <th className="px-4 py-3.5">Category</th>
-              <th className="px-4 py-3.5">Status</th>
-              <th className="px-4 py-3.5">Views</th>
-              <th className="px-5 py-3.5 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--border-subtle)]">
-            {rows.map((row) => (
-              <tr key={row.id} className="hover:bg-[var(--bg-surface-muted)]/50">
-                <td className="px-5 py-4">
-                  <p className="font-semibold text-[var(--text-primary)]">
-                    {row.title}
-                  </p>
-                  <p className="mt-0.5 font-mono text-xs text-[var(--text-muted)]">
-                    /{row.categorySlug}/{row.slug}
-                  </p>
-                </td>
-                <td className="px-4 py-4">
-                  <Badge tone="navy">{row.categoryName}</Badge>
-                </td>
-                <td className="px-4 py-4">
-                  <Badge
-                    tone={
-                      row.editorialStatus === "PUBLISHED"
-                        ? "success"
-                        : row.editorialStatus === "SCHEDULED"
-                          ? "teal"
-                          : "warning"
-                    }
-                  >
-                    {row.editorialStatus}
-                  </Badge>
-                </td>
-                <td className="px-4 py-4 font-mono text-xs text-[var(--text-secondary)]">
-                  {row.views.toLocaleString()}
-                </td>
-                <td className="px-5 py-4 text-right">
-                  <div className="inline-flex gap-2">
-                    <Link href={`/articles/${row.categorySlug}/${row.slug}`}>
-                      <Button size="sm" variant="outline">
-                        Preview
-                      </Button>
-                    </Link>
-                    <Link href="/auditor/articles/new">
-                      <Button size="sm" variant="ghost">
-                        Edit
-                      </Button>
-                    </Link>
-                  </div>
-                </td>
+      {/* Corbel Glassmorphic Articles Table */}
+      <div className="cb-pane overflow-hidden">
+        <div className="cb-scroll overflow-x-auto">
+          <table className="w-full min-w-[700px] border-collapse text-[13.5px]">
+            <thead>
+              <tr className="cb-muted bg-[var(--cb-surface-2)] text-left text-xs">
+                <th className="border-b border-[var(--cb-line)] py-2.5 pl-5 pr-3.5 font-semibold">
+                  Headline &amp; Canonical Slug
+                </th>
+                <th className="border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold">
+                  Category
+                </th>
+                <th className="border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold">
+                  Words
+                </th>
+                <th className="border-b border-[var(--cb-line)] px-3.5 py-2.5 text-right font-semibold">
+                  Views
+                </th>
+                <th className="border-b border-[var(--cb-line)] px-3.5 py-2.5 font-semibold">
+                  Stage
+                </th>
+                <th className="border-b border-[var(--cb-line)] py-2.5 pl-3.5 pr-5 text-right font-semibold">
+                  Actions
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {filteredArticles.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="cb-faint px-5 py-10 text-center">
+                    No articles match the current stage or search filter.
+                  </td>
+                </tr>
+              ) : (
+                filteredArticles.map((art) => (
+                  <tr
+                    key={art.id}
+                    tabIndex={0}
+                    onClick={() => setSelectedArticleId(art.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        setSelectedArticleId(art.id);
+                      }
+                    }}
+                    className="cb-row cursor-pointer border-b border-[var(--cb-line)] last:border-b-0"
+                  >
+                    <td className="py-3 pl-5 pr-3.5">
+                      <b className="block font-semibold">{art.title}</b>
+                      <small className="cb-faint font-mono text-[11px]">
+                        /{art.categorySlug}/{art.slug}
+                      </small>
+                    </td>
+                    <td className="px-3.5 py-3">
+                      <span className="cb-well rounded-full px-2.5 py-1 text-xs font-semibold">
+                        {art.categoryName}
+                      </span>
+                    </td>
+                    <td className="cb-muted px-3.5 py-3">
+                      {art.wordCount.toLocaleString()}
+                    </td>
+                    <td className="px-3.5 py-3 text-right font-semibold">
+                      {art.views.toLocaleString()}
+                    </td>
+                    <td className="px-3.5 py-3">
+                      <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium">
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ background: STAGE_DOT[art.status] }}
+                        />
+                        {STAGE_LABEL[art.status]}
+                      </span>
+                    </td>
+                    <td
+                      className="py-3 pl-3.5 pr-5 text-right"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="inline-flex items-center gap-1.5">
+                        <Link
+                          href={`/articles/${art.categorySlug}/${art.slug}`}
+                          className="cb-btn cb-btn-sm"
+                        >
+                          <Eye size={13} aria-hidden="true" />
+                          Preview
+                        </Link>
+                        <Link
+                          href="/auditor/articles/new"
+                          className="cb-btn cb-btn-ghost cb-btn-sm"
+                        >
+                          Edit
+                        </Link>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
+
+      {/* Slide-over Pipeline Sheet */}
+      <CorbelSheet
+        open={Boolean(selectedArticle)}
+        onClose={() => setSelectedArticleId(null)}
+        title={selectedArticle?.categoryName ?? "Article"}
+        footer={
+          selectedArticle && (
+            <div className="flex w-full items-center justify-between gap-2">
+              <Link
+                href={`/articles/${selectedArticle.categorySlug}/${selectedArticle.slug}`}
+                className="cb-btn"
+              >
+                <Eye size={15} aria-hidden="true" />
+                Preview
+              </Link>
+              {STAGE_FLOW.indexOf(selectedArticle.status) <
+              STAGE_FLOW.length - 1 ? (
+                <button
+                  type="button"
+                  disabled={advancing}
+                  className="cb-btn cb-btn-ink disabled:opacity-60"
+                  onClick={() => void advanceStage(selectedArticle.id)}
+                >
+                  {advancing
+                    ? "Updating..."
+                    : `Advance to ${
+                        STAGE_LABEL[
+                          STAGE_FLOW[
+                            STAGE_FLOW.indexOf(selectedArticle.status) + 1
+                          ]!
+                        ]
+                      }`}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="cb-btn cb-btn-ink"
+                  onClick={() => setSelectedArticleId(null)}
+                >
+                  Done
+                </button>
+              )}
+            </div>
+          )
+        }
+      >
+        {selectedArticle && (
+          <>
+            <div>
+              <h3 className="text-lg font-bold leading-snug">
+                {selectedArticle.title}
+              </h3>
+              <p className="cb-faint mt-1 font-mono text-xs">
+                /{selectedArticle.categorySlug}/{selectedArticle.slug}
+              </p>
+            </div>
+            <ol className="relative grid list-none grid-cols-4 p-0">
+              <span
+                className="cb-well absolute left-[12%] right-[12%] top-[13px] h-[3px] rounded-full"
+                aria-hidden="true"
+              >
+                <span
+                  className="block h-full rounded-full bg-[var(--cb-primary)] transition-all"
+                  style={{
+                    width: `${(STAGE_FLOW.indexOf(selectedArticle.status) / 3) * 100}%`,
+                  }}
+                />
+              </span>
+              {STAGE_FLOW.map((st, idx) => {
+                const reach = STAGE_FLOW.indexOf(selectedArticle.status);
+                const done = idx <= reach;
+                return (
+                  <li
+                    key={st}
+                    className="relative grid justify-items-center gap-1.5 text-center"
+                  >
+                    <span
+                      className={`grid h-7 w-7 place-items-center rounded-full text-[11px] font-bold ${done ? "bg-[var(--cb-pill)] text-[var(--cb-on-pill)]" : "cb-faint bg-[var(--cb-surface)] shadow-[inset_0_0_0_1.5px_var(--cb-line-2)]"}`}
+                    >
+                      {done ? <Check size={14} /> : idx + 1}
+                    </span>
+                    <span className="text-[11px] font-medium">
+                      {STAGE_LABEL[st]}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="cb-well rounded-[14px] p-3.5">
+                <p className="cb-faint text-xs font-semibold">Word Count</p>
+                <p className="text-base font-bold">
+                  {selectedArticle.wordCount.toLocaleString()}
+                </p>
+              </div>
+              <div className="cb-well rounded-[14px] p-3.5">
+                <p className="cb-faint text-xs font-semibold">Views</p>
+                <p className="text-base font-bold">
+                  {selectedArticle.views.toLocaleString()}
+                </p>
+              </div>
+            </div>
+            <div className="cb-well rounded-[14px] p-3.5 text-xs">
+              <p className="cb-faint font-semibold">Last Updated</p>
+              <p className="mt-0.5 font-medium">
+                {selectedArticle.scheduledLabel ?? selectedArticle.updatedLabel}
+              </p>
+            </div>
+          </>
+        )}
+      </CorbelSheet>
     </div>
   );
 }
