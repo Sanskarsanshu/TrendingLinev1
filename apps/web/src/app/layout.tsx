@@ -18,7 +18,8 @@ const inter = Inter({
 
 const fraunces = Fraunces({
   subsets: ["latin"],
-  weight: ["600"],
+  weight: ["600", "700"],
+  style: ["normal", "italic"],
   variable: "--font-serif",
   display: "swap",
 });

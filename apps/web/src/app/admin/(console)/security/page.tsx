@@ -1,14 +1,16 @@
 "use client";
 
 import * as React from "react";
-import { Check, Copy, KeyRound, ShieldCheck } from "lucide-react";
+import { Check, Copy, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/components/shared/AuthProvider";
-import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
+import { BlockButton } from "@/components/ui/app-dashboard-shell-utils/app-block-kit";
+import { useAdminConsole } from "@/components/admin/AdminConsoleContext";
 import { apiClient, ApiClientError } from "@/lib/api-client";
 
 export default function AdminSecurityMfaPage() {
   const { user, refreshSession } = useAuth();
+  const { notify } = useAdminConsole();
+
   const [setupData, setSetupData] = React.useState<{
     otpauthUri: string;
     manualKey: string;
@@ -18,22 +20,22 @@ export default function AdminSecurityMfaPage() {
   const [loadingSetup, setLoadingSetup] = React.useState(false);
   const [verifying, setVerifying] = React.useState(false);
   const [copiedSecret, setCopiedSecret] = React.useState(false);
-  const [notice, setNotice] = React.useState<string | null>(null);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
   const handleInitialize = async () => {
     setLoadingSetup(true);
     setErrorMsg(null);
-    setNotice(null);
     try {
       const data = await apiClient.auth.setupMfa();
       setSetupData(data);
+      notify("TOTP authenticator secret initialized");
     } catch (err) {
-      setErrorMsg(
+      const msg =
         err instanceof ApiClientError
           ? err.message
-          : "Sign in as Super Admin to initialize TOTP MFA.",
-      );
+          : "Sign in as Super Admin to initialize TOTP MFA.";
+      setErrorMsg(msg);
+      notify(msg);
     } finally {
       setLoadingSetup(false);
     }
@@ -43,18 +45,18 @@ export default function AdminSecurityMfaPage() {
     e.preventDefault();
     setVerifying(true);
     setErrorMsg(null);
-    setNotice(null);
     try {
       await apiClient.auth.verifyMfa(code.trim());
-      setNotice("TOTP MFA verified and enabled for the Super Admin account.");
       setCode("");
       await refreshSession();
+      notify("TOTP MFA verified and enabled for Super Admin");
     } catch (err) {
-      setErrorMsg(
+      const msg =
         err instanceof ApiClientError
           ? err.message
-          : "Invalid 6-digit authenticator code.",
-      );
+          : "Invalid 6-digit authenticator code.";
+      setErrorMsg(msg);
+      notify(msg);
     } finally {
       setVerifying(false);
     }
@@ -64,149 +66,184 @@ export default function AdminSecurityMfaPage() {
     if (!setupData) return;
     navigator.clipboard?.writeText(setupData.manualKey).catch(() => undefined);
     setCopiedSecret(true);
-    setTimeout(() => setCopiedSecret(false), 1800);
+    notify("Copied Base32 setup secret");
+    window.setTimeout(() => setCopiedSecret(false), 1800);
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <KeyRound className="h-6 w-6 text-[var(--brand-crimson)]" aria-hidden="true" />
-          <div>
-            <h1 className="font-serif text-2xl font-semibold text-[var(--text-primary)]">
-              Super Admin TOTP MFA &amp; Recovery Codes
-            </h1>
-            <p className="text-sm text-[var(--text-secondary)]">
-              RFC 6238 6-digit authenticator enrollment encrypted at rest with AES-256-GCM.
-            </p>
-          </div>
+    <>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="font-bjork-display text-[24px] font-bold italic leading-none tracking-[-0.02em] @3xl:text-[28px]">
+            MFA &amp; Security
+          </h1>
+          <p className="mt-2 text-[13px] text-[color:var(--bjork-text-muted)]">
+            RFC 6238 6-digit TOTP authenticator enrollment encrypted at rest
+            with AES-256-GCM.
+          </p>
         </div>
-        <Badge tone={user?.mfaEnabled ? "success" : "warning"}>
-          {user?.mfaEnabled ? "MFA Enabled" : "Enrollment Recommended"}
-        </Badge>
-      </div>
 
-      {notice && (
-        <div
-          role="status"
-          className="rounded-xl border border-emerald-400/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200"
+        <span
+          className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium"
+          style={{
+            background: user?.mfaEnabled
+              ? "var(--blk-success-soft)"
+              : "var(--blk-warning-soft)",
+            color: user?.mfaEnabled
+              ? "var(--blk-success)"
+              : "var(--blk-warning)",
+          }}
         >
-          {notice}
-        </div>
-      )}
+          <span
+            aria-hidden="true"
+            className="size-1.5 rounded-full"
+            style={{
+              background: user?.mfaEnabled
+                ? "var(--blk-success)"
+                : "var(--blk-warning)",
+            }}
+          />
+          {user?.mfaEnabled ? "MFA Enabled" : "Enrollment Recommended"}
+        </span>
+      </div>
 
       {errorMsg && (
         <div
           role="alert"
-          className="rounded-xl border border-red-400/40 bg-red-500/10 px-4 py-3 text-sm text-red-800 dark:text-red-200"
+          className="rounded-[12px] border border-[color:var(--blk-error)]/30 bg-[var(--blk-error-soft)] px-4 py-3 text-[13px] font-medium text-[color:var(--blk-error)]"
         >
           {errorMsg}
         </div>
       )}
 
-      <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2 className="text-base font-bold text-[var(--text-primary)]">
-              1. Generate Authenticator Secret
-            </h2>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Generating a new secret invalidates prior unverified TOTP setup and rotates one-time recovery codes.
-            </p>
-          </div>
-          <Button
-            variant="crimson"
-            loading={loadingSetup}
-            onClick={() => void handleInitialize()}
-          >
-            {setupData ? "Rotate TOTP Secret" : "Initialize TOTP MFA"}
-          </Button>
-        </div>
-
-        {setupData && (
-          <div className="grid gap-6 border-t border-[var(--border-subtle)] pt-5 md:grid-cols-2">
-            <div className="space-y-3">
-              <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                Manual Setup Key (Base32)
+      <div className="grid gap-4 @5xl/main:grid-cols-2">
+        <section className="space-y-5 rounded-[16px] border border-[color:var(--bjork-border)] bg-[var(--bjork-surface)] p-5 shadow-[var(--bjork-shadow-surface)]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-[14px] font-semibold">
+                1. Generate Authenticator Secret
+              </h2>
+              <p className="mt-1 text-[12px] text-[color:var(--bjork-text-muted)]">
+                Generates a new TOTP secret and rotates single-use offline
+                recovery codes.
               </p>
-              <div className="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5">
-                <code className="flex-1 truncate font-mono text-xs text-[var(--text-primary)]">
-                  {setupData.manualKey}
-                </code>
-                <button
-                  type="button"
-                  onClick={handleCopyKey}
-                  aria-label="Copy Base32 secret"
-                  className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] px-2 py-1 text-xs font-semibold hover:bg-[var(--bg-surface-muted)]"
-                >
-                  {copiedSecret ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-600" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
-                  )}
-                  {copiedSecret ? "Copied" : "Copy"}
-                </button>
-              </div>
-
-              <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)] pt-2">
-                Provisioning URI (otpauth)
-              </p>
-              <textarea
-                readOnly
-                rows={3}
-                aria-label="otpauth provisioning URI"
-                value={setupData.otpauthUri}
-                className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 font-mono text-[11px] text-[var(--text-secondary)]"
-              />
             </div>
+            <BlockButton
+              variant="primary"
+              loading={loadingSetup}
+              onClick={() => void handleInitialize()}
+            >
+              {setupData ? "Rotate TOTP Secret" : "Initialize TOTP MFA"}
+            </BlockButton>
+          </div>
 
-            <div className="space-y-3">
-              <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                One-Time Recovery Codes (Store Offline)
-              </p>
-              <div className="grid grid-cols-2 gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
-                {setupData.recoveryCodes.map((rc) => (
-                  <code
-                    key={rc}
-                    className="rounded bg-[var(--bg-surface-muted)] px-2 py-1 text-center font-mono text-xs text-[var(--text-primary)]"
-                  >
-                    {rc}
+          {setupData && (
+            <div className="space-y-4 border-t border-[color:var(--bjork-border)] pt-4">
+              <div className="space-y-1.5">
+                <p className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[color:var(--bjork-text-soft)]">
+                  Manual Setup Key (Base32)
+                </p>
+                <div className="flex items-center gap-2 rounded-[10px] border border-[color:var(--bjork-border)] bg-[var(--bjork-field-inset)] px-3 py-2 shadow-[var(--bjork-shadow-inset)]">
+                  <code className="flex-1 truncate font-mono text-[12px]">
+                    {setupData.manualKey}
                   </code>
-                ))}
+                  <BlockButton
+                    size="sm"
+                    variant="secondary"
+                    onClick={handleCopyKey}
+                  >
+                    {copiedSecret ? (
+                      <Check aria-hidden="true" />
+                    ) : (
+                      <Copy aria-hidden="true" />
+                    )}
+                    {copiedSecret ? "Copied" : "Copy"}
+                  </BlockButton>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[color:var(--bjork-text-soft)]">
+                  Provisioning URI (otpauth)
+                </p>
+                <textarea
+                  readOnly
+                  rows={3}
+                  aria-label="otpauth provisioning URI"
+                  value={setupData.otpauthUri}
+                  className="w-full rounded-[10px] border border-[color:var(--bjork-border)] bg-[var(--bjork-field-inset)] p-3 font-mono text-[11px] text-[color:var(--bjork-text-medium)] shadow-[var(--bjork-shadow-inset)] outline-none"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[color:var(--bjork-text-soft)]">
+                  One-Time Recovery Codes (Store Offline)
+                </p>
+                <div className="grid grid-cols-2 gap-2 rounded-[10px] border border-[color:var(--bjork-border)] bg-[var(--bjork-panel)] p-3">
+                  {setupData.recoveryCodes.map((rc) => (
+                    <code
+                      key={rc}
+                      className="rounded-[6px] border border-[color:var(--bjork-border)] bg-[var(--bjork-surface)] px-2 py-1 text-center font-mono text-[11.5px]"
+                    >
+                      {rc}
+                    </code>
+                  ))}
+                </div>
               </div>
             </div>
+          )}
+        </section>
+
+        <form
+          onSubmit={(e) => void handleVerify(e)}
+          className="flex flex-col justify-between space-y-5 rounded-[16px] border border-[color:var(--bjork-border)] bg-[var(--bjork-surface)] p-5 shadow-[var(--bjork-shadow-surface)]"
+        >
+          <div className="space-y-4">
+            <div className="flex items-center gap-2">
+              <ShieldCheck
+                className="size-4 text-[color:var(--blk-accent-ink)]"
+                aria-hidden="true"
+              />
+              <h2 className="text-[14px] font-semibold">
+                2. Verify 6-Digit Authenticator Code
+              </h2>
+            </div>
+
+            <p className="text-[12.5px] leading-relaxed text-[color:var(--bjork-text-muted)]">
+              Enter the live 6-digit code generated by your authenticator app to
+              activate mandatory TOTP enforcement on future Super Admin logins.
+            </p>
+
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                required
+                aria-label="6-digit TOTP code"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="000000"
+                className="h-10 w-full max-w-xs rounded-[9px] border border-[color:var(--bjork-border)] bg-[var(--bjork-field)] px-4 font-mono text-base tracking-[0.25em] shadow-[var(--bjork-shadow-soft)] outline-none focus-visible:border-[color:var(--bjork-accent)] focus-visible:ring-[3px] focus-visible:ring-[color:var(--bjork-accent-soft)]"
+              />
+              <BlockButton
+                type="submit"
+                variant="primary"
+                loading={verifying}
+              >
+                Verify &amp; Activate MFA
+              </BlockButton>
+            </div>
           </div>
-        )}
+
+          <div className="rounded-[12px] border border-[color:var(--bjork-border)] bg-[var(--bjork-panel)] p-3.5 text-[12px] text-[color:var(--bjork-text-muted)]">
+            Single Super Admin Policy: Database constraint permits exactly one
+            privileged <code className="font-mono">SUPER_ADMIN</code> row. All
+            MFA verifications are appended to the immutable security audit
+            ledger.
+          </div>
+        </form>
       </div>
-
-      <form
-        onSubmit={handleVerify}
-        className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4"
-      >
-        <div className="flex items-center gap-2">
-          <ShieldCheck className="h-5 w-5 text-[var(--brand-primary)]" aria-hidden="true" />
-          <h2 className="text-base font-bold text-[var(--text-primary)]">
-            2. Verify 6-Digit Authenticator Code
-          </h2>
-        </div>
-
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <input
-            type="text"
-            inputMode="numeric"
-            maxLength={6}
-            required
-            aria-label="6-digit TOTP code"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            placeholder="000000"
-            className="h-11 w-full max-w-xs rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 font-mono text-base tracking-[0.25em]"
-          />
-          <Button type="submit" loading={verifying}>
-            Verify &amp; Activate MFA
-          </Button>
-        </div>
-      </form>
-    </div>
+    </>
   );
 }

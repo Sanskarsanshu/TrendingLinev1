@@ -4,142 +4,766 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Bell,
+  Check,
+  ChevronsUpDown,
+  Download,
   ExternalLink,
   KeyRound,
   LayoutDashboard,
   LogOut,
   Megaphone,
   Menu,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   ScrollText,
+  Search,
   ShieldAlert,
+  Sun,
   UserCog,
   Users,
   X,
+  type LucideIcon,
 } from "lucide-react";
-import { BrandLogo } from "@/components/shared/BrandLogo";
-import { ThemeToggle } from "@/components/shared/ThemeToggle";
+import { useAuth } from "@/components/shared/AuthProvider";
+import {
+  WorkspaceMark,
+  type DashboardRange,
+} from "@/components/ui/app-dashboard-shell";
+import {
+  BlockButton,
+  BlockDrawer,
+  IconButton,
+  InitialsAvatar,
+  Kbd,
+  blockRoot,
+  focusRing,
+  useAnnouncer,
+  useAppBlockTheme,
+  useElementWidth,
+} from "@/components/ui/app-dashboard-shell-utils/app-block-kit";
+import { AdminConsoleContext } from "@/components/admin/AdminConsoleContext";
+import { apiClient } from "@/lib/api-client";
+import { AUDITOR_ACCOUNTS, MODERATION_CASES } from "@/lib/mock-data";
 import { cn } from "@/lib/utils";
 
-const ADMIN_NAV = [
-  { label: "Command Overview", href: "/admin/dashboard", icon: LayoutDashboard },
-  { label: "Auditor Management", href: "/admin/auditors", icon: UserCog },
-  { label: "Reader Accounts", href: "/admin/readers", icon: Users },
-  { label: "Moderation Center", href: "/admin/moderation", icon: ShieldAlert },
-  { label: "Advertisements", href: "/admin/advertisements", icon: Megaphone },
-  { label: "Audit Logs", href: "/admin/audit-logs", icon: ScrollText },
-  { label: "MFA & Security", href: "/admin/security", icon: KeyRound },
-];
+interface NavItemDef {
+  id: string;
+  label: string;
+  href: string;
+  icon: LucideIcon;
+  badge?: string;
+}
+
+const DRAWER_BELOW = 768;
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const [sidebarOpen, setSidebarOpen] = React.useState(false);
+  const { user, isAuthenticated, logout } = useAuth();
+  const { isDark, style } = useAppBlockTheme("auto");
+  const rootRef = React.useRef<HTMLDivElement>(null);
+  const mainRef = React.useRef<HTMLElement>(null);
+  const searchRef = React.useRef<HTMLInputElement>(null);
+  const exportHandlerRef = React.useRef<(() => void) | null>(null);
+  const width = useElementWidth(rootRef);
+  const narrow = width > 0 && width < DRAWER_BELOW;
 
-  return (
-    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {sidebarOpen && (
+  const [collapsed, setCollapsed] = React.useState(false);
+  const [drawerOpen, setDrawerOpen] = React.useState(false);
+  const [bellOpen, setBellOpen] = React.useState(false);
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [range, setRangeState] = React.useState<DashboardRange>("30d");
+  const [openModerationCount, setOpenModerationCount] = React.useState(() =>
+    MODERATION_CASES.filter((c) => c.status === "PENDING").length,
+  );
+  const [auditorCount, setAuditorCount] = React.useState(
+    AUDITOR_ACCOUNTS.length,
+  );
+  const [toasts, setToasts] = React.useState<{ id: number; text: string }[]>(
+    [],
+  );
+  const { announce, region } = useAnnouncer();
+
+  const adminName = user?.name ?? "Sanskriti";
+  const adminEmail = user?.email ?? "superadmin@trendinglines.com";
+
+  // Clear route-specific search/drawer & reset scroll on route navigation
+  React.useEffect(() => {
+    setDrawerOpen(false);
+    setBellOpen(false);
+    setSearchQuery("");
+    mainRef.current?.scrollTo({ top: 0 });
+  }, [pathname]);
+
+  // Hydrate badge counts when signed in
+  React.useEffect(() => {
+    if (!isAuthenticated) return;
+    apiClient.admin
+      .listAuditors()
+      .then((list) => {
+        if (list.length > 0) setAuditorCount(list.length);
+      })
+      .catch(() => undefined);
+
+    apiClient.admin
+      .listModerationCases()
+      .then((res) => {
+        if (res.data.length > 0) {
+          setOpenModerationCount(
+            res.data.filter((c) => c.status === "PENDING").length,
+          );
+        }
+      })
+      .catch(() => undefined);
+  }, [isAuthenticated]);
+
+  // Close notifications popover on outside click / Escape
+  React.useEffect(() => {
+    if (!bellOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Element | null;
+      if (!target?.closest("[data-bjork-bell]")) setBellOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setBellOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [bellOpen]);
+
+  const notify = React.useCallback(
+    (message: string) => {
+      announce(message);
+      const id = Date.now() + Math.random();
+      setToasts((prev) => [...prev.slice(-2), { id, text: message }]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((item) => item.id !== id));
+      }, 2800);
+    },
+    [announce],
+  );
+
+  const registerExport = React.useCallback((fn: (() => void) | null) => {
+    exportHandlerRef.current = fn;
+  }, []);
+
+  const setRange = React.useCallback(
+    (next: DashboardRange) => {
+      setRangeState(next);
+      announce(`Range updated to ${next}`);
+    },
+    [announce],
+  );
+
+  const toggleTheme = () => {
+    const nextDark = !document.documentElement.classList.contains("dark");
+    document.documentElement.classList.toggle("dark", nextDark);
+    try {
+      window.localStorage.setItem("tl-theme", nextDark ? "dark" : "light");
+    } catch {
+      /* ignore storage errors */
+    }
+    notify(nextDark ? "Dark mode enabled" : "Light mode enabled");
+  };
+
+  const handleExport = () => {
+    if (exportHandlerRef.current) {
+      exportHandlerRef.current();
+      return;
+    }
+    const csv = [
+      ["Portal", "Route", "Auditors", "OpenEscalations", "ExportedAt"].join(
+        ",",
+      ),
+      [
+        "TrendingLines Super Admin",
+        pathname,
+        auditorCount,
+        openModerationCount,
+        new Date().toISOString(),
+      ].join(","),
+    ].join("\n");
+    try {
+      const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "trendinglines-admin-snapshot.csv";
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      /* ignore blocked downloads */
+    }
+    notify("Exported platform snapshot CSV");
+  };
+
+  // "/" focuses console search from anywhere unless typing
+  const onRootKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey)
+      return;
+    const target = event.target as HTMLElement;
+    if (target.closest("input, textarea, select, [contenteditable=true]"))
+      return;
+    event.preventDefault();
+    searchRef.current?.focus();
+  };
+
+  const navGroups: { label?: string; items: NavItemDef[] }[] = [
+    {
+      label: "Platform",
+      items: [
+        {
+          id: "dashboard",
+          label: "Command Overview",
+          href: "/admin/dashboard",
+          icon: LayoutDashboard,
+        },
+        {
+          id: "auditors",
+          label: "Auditors",
+          href: "/admin/auditors",
+          icon: UserCog,
+          badge: String(auditorCount),
+        },
+        {
+          id: "readers",
+          label: "Readers",
+          href: "/admin/readers",
+          icon: Users,
+        },
+        {
+          id: "moderation",
+          label: "Moderation",
+          href: "/admin/moderation",
+          icon: ShieldAlert,
+          badge:
+            openModerationCount > 0 ? String(openModerationCount) : undefined,
+        },
+        {
+          id: "advertisements",
+          label: "Advertisements",
+          href: "/admin/advertisements",
+          icon: Megaphone,
+        },
+      ],
+    },
+    {
+      label: "Governance",
+      items: [
+        {
+          id: "audit-logs",
+          label: "Audit Logs",
+          href: "/admin/audit-logs",
+          icon: ScrollText,
+        },
+        {
+          id: "security",
+          label: "MFA & Security",
+          href: "/admin/security",
+          icon: KeyRound,
+          badge: user?.mfaEnabled ? "ON" : "TOTP",
+        },
+        {
+          id: "public",
+          label: "Public Site",
+          href: "/",
+          icon: ExternalLink,
+        },
+      ],
+    },
+  ];
+
+  const activeLabel =
+    navGroups.flatMap((g) => g.items).find((item) => item.href === pathname)
+      ?.label ?? "Command Overview";
+
+  const sidebarContent = (mode: "rail" | "drawer") => {
+    const isCollapsed = mode === "rail" && collapsed;
+    return (
+      <>
+        {/* Workspace Header */}
         <div
-          className="fixed inset-0 z-40 bg-black/55 backdrop-blur-xs lg:hidden"
-          onClick={() => setSidebarOpen(false)}
-        />
-      )}
-
-      {/* Fixed Super Admin Sidebar */}
-      <aside
-        className={cn(
-          "fixed top-0 left-0 z-50 flex h-screen w-64 flex-col bg-[var(--bg-brand-navy)] text-slate-200 transition-transform duration-200 lg:translate-x-0",
-          sidebarOpen ? "translate-x-0" : "-translate-x-full",
-        )}
-      >
-        <div className="h-1 w-full bg-gradient-to-r from-[#c81e2b] via-[#175a67] to-[#60a5fa]" />
-
-        <div className="flex h-16 items-center justify-between border-b border-white/10 px-4">
-          <BrandLogo href="/admin/dashboard" surface="dark" size="sm" />
-          <button
-            type="button"
-            onClick={() => setSidebarOpen(false)}
-            aria-label="Close admin sidebar"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white lg:hidden"
+          className={cn(
+            "flex h-14 shrink-0 items-center gap-2 border-b border-[color:var(--bjork-border)]",
+            isCollapsed ? "justify-center px-2" : "px-3",
+          )}
+        >
+          <Link
+            href="/admin/dashboard"
+            className={cn(
+              "flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] p-1.5 text-left transition-colors duration-150 hover:bg-[var(--bjork-surface-hover)]",
+              isCollapsed && "flex-none",
+              focusRing,
+            )}
+            aria-label={
+              isCollapsed ? "TrendingLines Super Admin Overview" : undefined
+            }
+            title={isCollapsed ? "TrendingLines Super Admin" : undefined}
           >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+            <WorkspaceMark />
+            {!isCollapsed && (
+              <>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13.5px] font-semibold leading-tight">
+                    TrendingLines
+                  </span>
+                  <span className="block truncate text-[11.5px] leading-tight text-[color:var(--bjork-text-muted)]">
+                    Super Admin
+                  </span>
+                </span>
+                <ChevronsUpDown
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0 text-[color:var(--bjork-text-soft)]"
+                />
+              </>
+            )}
+          </Link>
+          {mode === "drawer" && (
+            <IconButton
+              label="Close navigation"
+              size="sm"
+              onClick={() => setDrawerOpen(false)}
+            >
+              <X />
+            </IconButton>
+          )}
         </div>
 
-        <nav aria-label="Super Admin navigation" className="flex-1 space-y-1 px-3 py-4">
-          {ADMIN_NAV.map((item) => {
-            const Icon = item.icon;
-            const active = pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={() => setSidebarOpen(false)}
-                className={cn(
-                  "flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors",
-                  active
-                    ? "bg-[var(--brand-crimson)] text-white shadow-sm"
-                    : "text-slate-300 hover:bg-white/8 hover:text-white",
-                )}
-              >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-
-          <div className="pt-4 mt-4 border-t border-white/10">
-            <Link
-              href="/"
-              className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-300 hover:bg-white/8 hover:text-white"
-            >
-              <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>View Public Site</span>
-            </Link>
-          </div>
+        {/* Navigation Groups */}
+        <nav
+          aria-label="Platform console navigation"
+          className={cn(
+            "hide-scrollbar flex-1 overflow-y-auto py-3",
+            isCollapsed ? "px-2" : "px-2.5",
+          )}
+        >
+          {navGroups.map((group, gi) => (
+            <div key={group.label ?? gi} className={cn(gi > 0 && "mt-5")}>
+              {group.label &&
+                (isCollapsed ? (
+                  <div
+                    aria-hidden="true"
+                    className="mx-auto mb-2 h-px w-6 bg-[var(--bjork-border)]"
+                  />
+                ) : (
+                  <h2 className="mb-1.5 px-2.5 font-mono text-[10.5px] uppercase tracking-[0.1em] text-[color:var(--bjork-text-soft)]">
+                    {group.label}
+                  </h2>
+                ))}
+              <ul className="flex flex-col gap-0.5">
+                {group.items.map((item) => {
+                  const isActive = item.href !== "/" && pathname === item.href;
+                  const Icon = item.icon;
+                  return (
+                    <li key={item.id}>
+                      <Link
+                        href={item.href}
+                        onClick={() => setDrawerOpen(false)}
+                        aria-current={isActive ? "page" : undefined}
+                        title={isCollapsed ? item.label : undefined}
+                        className={cn(
+                          "group relative flex h-9 items-center gap-2.5 rounded-[9px] text-[13.5px] transition-colors duration-150",
+                          isCollapsed ? "justify-center px-0" : "px-2.5",
+                          isActive
+                            ? "bg-[var(--bjork-surface)] font-medium text-[color:var(--bjork-text)] shadow-[var(--bjork-shadow-soft),0_0_0_1px_var(--bjork-border)]"
+                            : "text-[color:var(--bjork-text-medium)] hover:bg-[var(--bjork-surface-hover)] hover:text-[color:var(--bjork-text)]",
+                          focusRing,
+                        )}
+                      >
+                        {isActive && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute -left-2.5 top-2 h-5 w-[3px] rounded-r-full bg-[var(--bjork-accent)]"
+                          />
+                        )}
+                        <Icon
+                          aria-hidden="true"
+                          className={cn(
+                            "size-[17px] shrink-0",
+                            isActive
+                              ? "text-[color:var(--blk-accent-ink)]"
+                              : "text-[color:var(--bjork-text-muted)] group-hover:text-[color:var(--bjork-text-medium)]",
+                          )}
+                        />
+                        {isCollapsed ? (
+                          <span className="sr-only">{item.label}</span>
+                        ) : (
+                          <>
+                            <span className="min-w-0 flex-1 truncate">
+                              {item.label}
+                            </span>
+                            {item.badge && (
+                              <span
+                                className={cn(
+                                  "rounded-[6px] px-1.5 py-px font-mono text-[11px] tabular-nums",
+                                  item.badge === "ON" || item.badge === "TOTP"
+                                    ? "bg-[var(--bjork-accent-soft)] text-[color:var(--blk-accent-ink)]"
+                                    : "bg-[var(--bjork-surface-active)] text-[color:var(--bjork-text-muted)]",
+                                )}
+                              >
+                                {item.badge}
+                              </span>
+                            )}
+                          </>
+                        )}
+                        {isCollapsed && item.badge && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-[var(--bjork-accent)]"
+                          />
+                        )}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
         </nav>
 
-        <div className="border-t border-white/10 p-3 space-y-2">
-          <div className="flex items-center gap-2.5 px-2 py-1.5">
-            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--brand-crimson)] text-xs font-bold text-white">
-              SA
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-semibold text-white">
-                Sanskriti
-              </p>
-              <p className="truncate text-[10px] text-slate-400">
-                Single SUPER_ADMIN
+        {/* Sidebar Footer: Outbox Health Meter + Super Admin Account + Theme/Collapse */}
+        <div
+          className={cn(
+            "shrink-0 border-t border-[color:var(--bjork-border)] p-2.5",
+            isCollapsed && "px-2",
+          )}
+        >
+          {!isCollapsed && (
+            <div className="mb-2.5 rounded-[12px] border border-[color:var(--bjork-border)] bg-[var(--bjork-surface)] p-3 shadow-[var(--bjork-shadow-soft)]">
+              <div className="flex items-baseline justify-between text-[12px]">
+                <span className="font-medium">Outbox delivery</span>
+                <span className="font-mono tabular-nums text-[color:var(--bjork-text-muted)]">
+                  99.4%
+                </span>
+              </div>
+              <div
+                role="meter"
+                aria-label="Outbox delivery health"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={94}
+                aria-valuetext="99.4 percent delivery rate"
+                className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--bjork-surface-active)]"
+              >
+                <div className="h-full w-[94%] rounded-full bg-[var(--bjork-accent)]" />
+              </div>
+              <p className="mt-2 text-[11.5px] leading-snug text-[color:var(--bjork-text-muted)]">
+                Single SUPER_ADMIN lock active.
               </p>
             </div>
-          </div>
-          <div className="flex items-center justify-between gap-2 px-2 py-1">
-            <span className="text-[11px] font-medium text-slate-400">
-              Appearance
-            </span>
-            <ThemeToggle className="border-white/15 bg-white/5 text-slate-200 hover:bg-white/15" />
-          </div>
-          <Link
-            href="/admin/login"
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-white/8 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-[var(--brand-crimson)] hover:text-white transition-colors"
+          )}
+
+          <div
+            className={cn(
+              "flex items-center gap-1",
+              isCollapsed ? "flex-col" : "",
+            )}
           >
-            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-            Sign Out
-          </Link>
+            <div
+              className={cn(
+                "flex min-w-0 items-center gap-2 rounded-[10px] p-1",
+                isCollapsed ? "flex-none" : "flex-1",
+              )}
+              title={`${adminName} (${adminEmail})`}
+            >
+              <InitialsAvatar name={adminName} size={28} />
+              {!isCollapsed && (
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[12.5px] font-medium leading-tight">
+                    {adminName}
+                  </span>
+                  <span className="block truncate text-[11px] leading-tight text-[color:var(--bjork-text-muted)]">
+                    {adminEmail}
+                  </span>
+                </span>
+              )}
+            </div>
+
+            <IconButton
+              label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+              size="sm"
+              onClick={toggleTheme}
+            >
+              {isDark ? <Sun /> : <Moon />}
+            </IconButton>
+
+            {isAuthenticated ? (
+              <IconButton
+                label="Sign out"
+                size="sm"
+                onClick={() => void logout()}
+              >
+                <LogOut />
+              </IconButton>
+            ) : (
+              <Link
+                href="/admin/login"
+                aria-label="Admin sign in"
+                title="Admin sign in"
+                className={cn(
+                  "inline-grid size-7 shrink-0 place-items-center rounded-[9px] text-[color:var(--bjork-text-medium)] transition-colors duration-150 hover:bg-[var(--bjork-surface-hover)] hover:text-[color:var(--bjork-text)] [&_svg]:size-4",
+                  focusRing,
+                )}
+              >
+                <LogOut />
+              </Link>
+            )}
+
+            {mode === "rail" && (
+              <IconButton
+                label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                size="sm"
+                onClick={() => setCollapsed((v) => !v)}
+                aria-expanded={!collapsed}
+              >
+                {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+              </IconButton>
+            )}
+          </div>
         </div>
-      </aside>
+      </>
+    );
+  };
 
-      {/* Main Content (header & footer intentionally omitted for Admin console focus) */}
-      <div className="flex min-h-screen flex-1 flex-col lg:pl-64 min-w-0">
-        <button
-          type="button"
-          onClick={() => setSidebarOpen(true)}
-          aria-label="Open admin navigation"
-          className="fixed top-3.5 left-3.5 z-30 inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 shadow-md backdrop-blur-xs lg:hidden"
+  const contextValue = React.useMemo(
+    () => ({
+      searchQuery,
+      setSearchQuery,
+      range,
+      setRange,
+      openModerationCount,
+      setOpenModerationCount,
+      auditorCount,
+      setAuditorCount,
+      notify,
+      registerExport,
+    }),
+    [
+      searchQuery,
+      range,
+      setRange,
+      openModerationCount,
+      auditorCount,
+      notify,
+      registerExport,
+    ],
+  );
+
+  return (
+    <AdminConsoleContext.Provider value={contextValue}>
+      <div
+        ref={rootRef}
+        className={cn(blockRoot, "h-[100dvh]")}
+        style={style}
+        onKeyDown={onRootKeyDown}
+      >
+        {!narrow && (
+          <aside
+            aria-label="Super Admin"
+            className={cn(
+              "relative z-20 flex h-full shrink-0 flex-col border-r border-[color:var(--bjork-border)] bg-[var(--bjork-panel)] transition-[width] duration-[260ms] ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
+              collapsed ? "w-[64px]" : "w-[244px]",
+            )}
+          >
+            {sidebarContent("rail")}
+          </aside>
+        )}
+
+        <div
+          className="flex min-w-0 flex-1 flex-col"
+          inert={narrow && drawerOpen}
         >
-          <Menu className="h-4 w-4" aria-hidden="true" />
-        </button>
+          {/* Integrated Bjork Top Utility Bar (Zero legacy site header) */}
+          <div
+            role="region"
+            aria-label="Console utility controls"
+            className="flex h-14 shrink-0 items-center gap-2 border-b border-[color:var(--bjork-border)] px-3 @3xl:px-5"
+          >
+            {narrow && (
+              <IconButton
+                label="Open navigation"
+                onClick={() => setDrawerOpen(true)}
+                aria-expanded={drawerOpen}
+              >
+                <Menu />
+              </IconButton>
+            )}
 
-        <main className="flex-1 p-4 pt-16 sm:p-6 lg:p-8 lg:pt-8">{children}</main>
+            <nav aria-label="Breadcrumb" className="min-w-0">
+              <ol className="flex min-w-0 items-center gap-1.5 text-[13px]">
+                <li className="hidden truncate text-[color:var(--bjork-text-muted)] @md:block">
+                  TrendingLines
+                </li>
+                <li
+                  aria-hidden="true"
+                  className="hidden text-[color:var(--bjork-text-faint)] @md:block"
+                >
+                  /
+                </li>
+                <li
+                  aria-current="page"
+                  className="truncate font-medium text-[color:var(--bjork-text)]"
+                >
+                  {activeLabel}
+                </li>
+              </ol>
+            </nav>
+
+            <div className="ml-auto flex items-center gap-1.5">
+              <label className="group relative hidden items-center @2xl:flex">
+                <span className="sr-only">Filter current console view</span>
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-2.5 size-[15px] text-[color:var(--bjork-text-soft)]"
+                />
+                <input
+                  ref={searchRef}
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape" && searchQuery) {
+                      e.stopPropagation();
+                      setSearchQuery("");
+                    }
+                  }}
+                  placeholder="Filter view..."
+                  className="h-8 w-[220px] rounded-[9px] border border-[color:var(--bjork-border)] bg-[var(--bjork-field)] pl-8 pr-8 text-[13px] text-[color:var(--bjork-text)] shadow-[var(--bjork-shadow-soft)] outline-none transition-[border-color,box-shadow,width] duration-200 ease-out placeholder:text-[color:var(--bjork-text-soft)] focus:w-[260px] focus-visible:border-[color:var(--bjork-accent)] focus-visible:ring-[3px] focus-visible:ring-[color:var(--bjork-accent-soft)] motion-reduce:transition-none [&::-webkit-search-cancel-button]:hidden"
+                />
+                <Kbd className="pointer-events-none absolute right-2 group-focus-within:opacity-0">
+                  /
+                </Kbd>
+              </label>
+
+              <IconButton
+                label="Filter current console view"
+                className="@2xl:hidden"
+                onClick={() => {
+                  const el = rootRef.current?.querySelector<HTMLInputElement>(
+                    "[data-mobile-search]",
+                  );
+                  el?.focus();
+                }}
+              >
+                <Search />
+              </IconButton>
+
+              <div className="relative" data-bjork-bell="">
+                <IconButton
+                  label={`Notifications, ${openModerationCount} pending`}
+                  pressed={bellOpen}
+                  onClick={() => setBellOpen((v) => !v)}
+                  className="relative"
+                >
+                  <Bell />
+                  {openModerationCount > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute right-2 top-2 size-1.5 rounded-full bg-[var(--bjork-accent)] ring-2 ring-[color:var(--bjork-bg)]"
+                    />
+                  )}
+                </IconButton>
+
+                {bellOpen && (
+                  <div
+                    role="dialog"
+                    aria-label="Platform alerts"
+                    className="absolute right-0 top-[calc(100%+8px)] z-40 w-[min(320px,calc(100vw-24px))] overflow-hidden rounded-[14px] border border-[color:var(--bjork-border)] bg-[var(--bjork-menu)] p-1.5 shadow-[var(--bjork-shadow-menu)] backdrop-blur-xl"
+                  >
+                    <div className="flex items-center justify-between border-b border-[color:var(--bjork-border)] px-2.5 py-2">
+                      <span className="text-[12.5px] font-semibold">
+                        Console Alerts
+                      </span>
+                      <span className="font-mono text-[11px] text-[color:var(--bjork-text-muted)]">
+                        {openModerationCount} open
+                      </span>
+                    </div>
+                    <div className="grid gap-1 py-1.5">
+                      <Link
+                        href="/admin/moderation"
+                        onClick={() => setBellOpen(false)}
+                        className="rounded-[9px] px-2.5 py-2 text-[12.5px] transition-colors hover:bg-[var(--bjork-surface-hover)]"
+                      >
+                        <p className="font-medium">
+                          {openModerationCount} moderation escalations pending
+                        </p>
+                        <p className="text-[11.5px] text-[color:var(--bjork-text-muted)]">
+                          Review auditor flags in Moderation Center
+                        </p>
+                      </Link>
+                      <Link
+                        href="/admin/audit-logs"
+                        onClick={() => setBellOpen(false)}
+                        className="rounded-[9px] px-2.5 py-2 text-[12.5px] transition-colors hover:bg-[var(--bjork-surface-hover)]"
+                      >
+                        <p className="font-medium">
+                          Append-only audit stream active
+                        </p>
+                        <p className="text-[11.5px] text-[color:var(--bjork-text-muted)]">
+                          Inspect privileged actions and IP hashes
+                        </p>
+                      </Link>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <BlockButton
+                variant="secondary"
+                size="sm"
+                className="hidden @md:inline-flex"
+                onClick={handleExport}
+              >
+                <Download aria-hidden="true" />
+                Export
+              </BlockButton>
+            </div>
+          </div>
+
+          {/* Scrollable Bjork Main Workspace (Zero Footer) */}
+          <main
+            ref={mainRef}
+            className="@container/main min-h-0 flex-1 overflow-y-auto overscroll-contain"
+          >
+            <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-4 px-3 pb-10 pt-5 @3xl:gap-5 @3xl:px-6 @3xl:pt-6">
+              {children}
+            </div>
+          </main>
+        </div>
+
+        {narrow && (
+          <BlockDrawer
+            open={drawerOpen}
+            onClose={() => setDrawerOpen(false)}
+            label="Navigation"
+          >
+            {sidebarContent("drawer")}
+          </BlockDrawer>
+        )}
+
+        {/* Bjork Toast Notifications */}
+        {toasts.length > 0 && (
+          <div className="pointer-events-none fixed bottom-4 right-4 z-50 flex flex-col items-end gap-2">
+            {toasts.map((t) => (
+              <div
+                key={t.id}
+                className="pointer-events-auto flex items-center gap-2 rounded-[11px] border border-[color:var(--bjork-border)] bg-[var(--bjork-menu)] px-3.5 py-2.5 text-[12.5px] font-medium text-[color:var(--bjork-text)] shadow-[var(--bjork-shadow-menu)] backdrop-blur-xl"
+              >
+                <span className="inline-grid size-5 place-items-center rounded-full bg-[var(--blk-success-soft)] text-[color:var(--blk-success)]">
+                  <Check className="size-3" aria-hidden="true" />
+                </span>
+                {t.text}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {region}
       </div>
-    </div>
+    </AdminConsoleContext.Provider>
   );
 }
