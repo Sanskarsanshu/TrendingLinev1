@@ -12,6 +12,8 @@ export interface AdminConsoleContextValue {
   setOpenModerationCount: React.Dispatch<React.SetStateAction<number>>;
   auditorCount: number;
   setAuditorCount: React.Dispatch<React.SetStateAction<number>>;
+  avatarUrl: string | null;
+  setAvatarUrl: (url: string | null) => void;
   notify: (message: string) => void;
   registerExport: (fn: (() => void) | null) => void;
 }

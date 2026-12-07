@@ -33,6 +33,15 @@ export const ResetPasswordSchema = z.object({
 });
 export type ResetPasswordDto = z.infer<typeof ResetPasswordSchema>;
 
+export const ChangePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: z
+    .string()
+    .min(12, "New password must be at least 12 characters")
+    .max(128),
+});
+export type ChangePasswordDto = z.infer<typeof ChangePasswordSchema>;
+
 export const MfaVerifySchema = z.object({
   code: z.string().trim().min(6).max(16),
 });

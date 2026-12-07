@@ -9,6 +9,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@origin-space/image-cropper": "^0.1.9",
+    "@radix-ui/react-slider": "^1.6.4",
     "@trendinglines/shared-types": "workspace:*",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

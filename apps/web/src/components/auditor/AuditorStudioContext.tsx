@@ -79,6 +79,8 @@ export interface AuditorStudioContextValue {
   liveReaders: number;
   auditorName: string;
   scopeLabel: string;
+  avatarUrl: string | null;
+  setAvatarUrl: (url: string | null) => void;
   articles: StudioArticleRow[];
   setArticles: React.Dispatch<React.SetStateAction<StudioArticleRow[]>>;
   openQueueCount: number;

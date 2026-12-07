@@ -17,6 +17,7 @@ import { loadEnv } from "../config/env";
 import { PrismaService } from "../prisma/prisma.service";
 import type {
   AcceptAuditorInviteDto,
+  ChangePasswordDto,
   ForgotPasswordDto,
   LoginDto,
   MfaVerifyDto,
@@ -489,6 +490,7 @@ export class AuthService {
       role: user.role,
       status: user.status,
       designation: user.designation,
+      bio: user.bio,
       profileImageUrl: user.profileImageUrl,
       mfaEnabled: user.mfaEnabled,
       mustChangePassword: user.mustChangePassword,
@@ -566,6 +568,82 @@ export class AuthService {
     });
 
     return { reset: true };
+  }
+
+  async changePassword(
+    userId: string,
+    currentSessionId: string,
+    dto: ChangePasswordDto,
+    meta: RequestMetadata,
+  ) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.deletedAt !== null) {
+      throw new UnauthorizedException({
+        code: "USER_NOT_FOUND",
+        message: "Authenticated user not found.",
+      });
+    }
+    if (!user.passwordHash) {
+      throw new BadRequestException({
+        code: "PASSWORD_NOT_SET",
+        message: "This account signs in via external SSO and has no password.",
+      });
+    }
+
+    const matches = await this.passwordService.verifyPassword(
+      user.passwordHash,
+      dto.currentPassword,
+    );
+    if (!matches) {
+      throw new BadRequestException({
+        code: "INVALID_CURRENT_PASSWORD",
+        message: "Current password is incorrect.",
+      });
+    }
+    if (dto.newPassword === dto.currentPassword) {
+      throw new BadRequestException({
+        code: "PASSWORD_REUSE_NOT_ALLOWED",
+        message: "New password must differ from your current password.",
+      });
+    }
+
+    const newHash = await this.passwordService.hashPassword(dto.newPassword);
+    const otherSessions = await this.prisma.session.findMany({
+      where: { userId, revokedAt: null, id: { not: currentSessionId } },
+      select: { id: true },
+    });
+    const otherSessionIds = otherSessions.map((s: { id: string }) => s.id);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: { passwordHash: newHash, mustChangePassword: false },
+      });
+      if (otherSessionIds.length > 0) {
+        await tx.session.updateMany({
+          where: { id: { in: otherSessionIds }, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        await tx.refreshToken.updateMany({
+          where: { sessionId: { in: otherSessionIds }, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+    });
+
+    await this.auditService.record({
+      actorId: userId,
+      action: "PASSWORD_CHANGED",
+      entityType: "User",
+      entityId: userId,
+      ip: meta.ip,
+      metadata: { revokedOtherSessions: otherSessionIds.length },
+    });
+
+    return {
+      changed: true,
+      revokedOtherSessions: otherSessionIds.length,
+    };
   }
 
   async acceptAuditorInvite(dto: AcceptAuditorInviteDto, meta: RequestMetadata) {

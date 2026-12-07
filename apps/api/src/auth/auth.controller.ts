@@ -25,6 +25,7 @@ import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe";
 import { loadEnv } from "../config/env";
 import {
   AcceptAuditorInviteSchema,
+  ChangePasswordSchema,
   ForgotPasswordSchema,
   LoginSchema,
   MfaVerifySchema,
@@ -32,6 +33,7 @@ import {
   ResetPasswordSchema,
   VerifyEmailSchema,
   type AcceptAuditorInviteDto,
+  type ChangePasswordDto,
   type ForgotPasswordDto,
   type LoginDto,
   type MfaVerifyDto,
@@ -157,6 +159,18 @@ export class AuthController {
     @Req() req: Request,
   ) {
     return this.authService.resetPassword(dto, { ip: req.ip });
+  }
+
+  @Post("change-password")
+  @HttpCode(HttpStatus.OK)
+  changePassword(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Body(new ZodValidationPipe(ChangePasswordSchema)) dto: ChangePasswordDto,
+    @Req() req: Request,
+  ) {
+    return this.authService.changePassword(user.id, user.sessionId, dto, {
+      ip: req.ip,
+    });
   }
 
   @Public()

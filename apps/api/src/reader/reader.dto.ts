@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const UpdateProfileSchema = z.object({
   name: z.string().trim().min(2).max(150).optional(),
+  designation: z.string().trim().max(120).nullable().optional(),
   bio: z.string().trim().max(1000).nullable().optional(),
   profileImageUrl: z
     .string()

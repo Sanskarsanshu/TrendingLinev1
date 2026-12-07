@@ -287,6 +287,30 @@ export const apiClient = {
       });
       return res.data;
     },
+    async changePassword(payload: {
+      currentPassword: string;
+      newPassword: string;
+    }) {
+      const res = await rawFetch<{
+        changed: boolean;
+        revokedOtherSessions: number;
+      }>("/auth/change-password", {
+        method: "POST",
+        body: payload,
+      });
+      return res.data;
+    },
+    async logoutAll() {
+      try {
+        const res = await rawFetch<{ revokedCount: number }>(
+          "/auth/logout-all",
+          { method: "POST" },
+        );
+        return res.data;
+      } finally {
+        setAccessToken(null);
+      }
+    },
     async acceptAuditorInvite(payload: {
       token: string;
       password: string;
@@ -490,6 +514,7 @@ export const apiClient = {
     getProfile: async () => (await rawFetch<AuthUserSummary>("/users/me/profile")).data,
     updateProfile: async (payload: {
       name?: string;
+      designation?: string | null;
       bio?: string | null;
       profileImageUrl?: string | null;
     }) =>
@@ -497,6 +522,25 @@ export const apiClient = {
         await rawFetch<AuthUserSummary>("/users/me/profile", {
           method: "PATCH",
           body: payload,
+        })
+      ).data,
+    listSessions: async () =>
+      (
+        await rawFetch<
+          Array<{
+            id: string;
+            ipHash: string | null;
+            userAgent: string | null;
+            lastSeenAt: string;
+            createdAt: string;
+            expiresAt: string;
+          }>
+        >("/users/me/sessions")
+      ).data,
+    revokeSession: async (id: string) =>
+      (
+        await rawFetch<{ revoked: boolean }>(`/users/me/sessions/${id}`, {
+          method: "DELETE",
         })
       ).data,
     getInterests: async () =>

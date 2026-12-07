@@ -21,6 +21,7 @@ import {
   Search,
   ShieldAlert,
   Sun,
+  UserCircle2,
   UserCog,
   Users,
   X,
@@ -57,6 +58,7 @@ interface NavItemDef {
 }
 
 const DRAWER_BELOW = 768;
+const ADMIN_AVATAR_STORAGE_KEY = "tl-admin-avatar";
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -80,6 +82,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [auditorCount, setAuditorCount] = React.useState(
     AUDITOR_ACCOUNTS.length,
   );
+  const [avatarUrl, setAvatarUrlState] = React.useState<string | null>(null);
   const [toasts, setToasts] = React.useState<{ id: number; text: string }[]>(
     [],
   );
@@ -87,6 +90,34 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   const adminName = user?.name ?? "Sanskriti";
   const adminEmail = user?.email ?? "superadmin@trendinglines.com";
+
+  React.useEffect(() => {
+    try {
+      const savedAvatar = window.localStorage.getItem(ADMIN_AVATAR_STORAGE_KEY);
+      if (savedAvatar) setAvatarUrlState(savedAvatar);
+    } catch {
+      /* ignore storage errors */
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (user?.profileImageUrl) {
+      setAvatarUrlState(user.profileImageUrl);
+    }
+  }, [user?.profileImageUrl]);
+
+  const setAvatarUrl = React.useCallback((next: string | null) => {
+    setAvatarUrlState(next);
+    try {
+      if (next) {
+        window.localStorage.setItem(ADMIN_AVATAR_STORAGE_KEY, next);
+      } else {
+        window.localStorage.removeItem(ADMIN_AVATAR_STORAGE_KEY);
+      }
+    } catch {
+      /* ignore storage errors */
+    }
+  }, []);
 
   // Clear route-specific search/drawer & reset scroll on route navigation
   React.useEffect(() => {
@@ -259,6 +290,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           label: "Audit Logs",
           href: "/admin/audit-logs",
           icon: ScrollText,
+        },
+        {
+          id: "profile",
+          label: "My Profile",
+          href: "/admin/profile",
+          icon: UserCircle2,
         },
         {
           id: "security",
@@ -463,14 +500,27 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               isCollapsed ? "flex-col" : "",
             )}
           >
-            <div
+            <Link
+              href="/admin/profile"
+              onClick={() => setDrawerOpen(false)}
               className={cn(
-                "flex min-w-0 items-center gap-2 rounded-[10px] p-1",
+                "flex min-w-0 items-center gap-2 rounded-[10px] p-1 transition-colors hover:bg-[var(--bjork-surface-hover)]",
                 isCollapsed ? "flex-none" : "flex-1",
+                focusRing,
               )}
-              title={`${adminName} (${adminEmail})`}
+              title={`${adminName} (${adminEmail}) — Open Profile`}
+              aria-label="Open Super Admin profile"
             >
-              <InitialsAvatar name={adminName} size={28} />
+              {avatarUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={avatarUrl}
+                  alt={adminName}
+                  className="size-7 shrink-0 rounded-full border border-[color:var(--bjork-border)] object-cover"
+                />
+              ) : (
+                <InitialsAvatar name={adminName} size={28} />
+              )}
               {!isCollapsed && (
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[12.5px] font-medium leading-tight">
@@ -481,7 +531,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                   </span>
                 </span>
               )}
-            </div>
+            </Link>
 
             <IconButton
               label={isDark ? "Switch to light mode" : "Switch to dark mode"}
@@ -539,6 +589,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       setOpenModerationCount,
       auditorCount,
       setAuditorCount,
+      avatarUrl,
+      setAvatarUrl,
       notify,
       registerExport,
     }),
@@ -548,6 +600,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       setRange,
       openModerationCount,
       auditorCount,
+      avatarUrl,
+      setAvatarUrl,
       notify,
       registerExport,
     ],

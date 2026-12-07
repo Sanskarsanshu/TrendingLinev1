@@ -23,6 +23,7 @@ import {
   Send,
   Settings,
   Sun,
+  UserCircle2,
   type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "@/components/shared/AuthProvider";
@@ -46,7 +47,13 @@ import {
 import { apiClient } from "@/lib/api-client";
 import { COMMENTS_FIXTURE } from "@/lib/mock-data";
 
-type StudioSection = "overview" | "articles" | "compose" | "comments" | "settings";
+type StudioSection =
+  | "overview"
+  | "articles"
+  | "compose"
+  | "comments"
+  | "settings"
+  | "profile";
 
 const EXPO: [number, number, number, number] = [0.16, 1, 0.3, 1];
 const BACK: [number, number, number, number] = [0.22, 1, 0.36, 1];
@@ -57,6 +64,7 @@ const SECTION_ROUTES: Record<StudioSection, string> = {
   compose: "/auditor/articles/new",
   comments: "/auditor/comments",
   settings: "/auditor/settings",
+  profile: "/auditor/profile",
 };
 
 const SECTION_TITLES: Record<StudioSection, string> = {
@@ -65,6 +73,7 @@ const SECTION_TITLES: Record<StudioSection, string> = {
   compose: "Compose Article",
   comments: "Comment Moderation",
   settings: "Studio Settings",
+  profile: "Auditor Profile",
 };
 
 const VALID_PALETTES: readonly CorbelPalette[] = [
@@ -74,6 +83,7 @@ const VALID_PALETTES: readonly CorbelPalette[] = [
   "sage",
 ];
 const PALETTE_STORAGE_KEY = "tl-auditor-palette";
+const AVATAR_STORAGE_KEY = "tl-auditor-avatar";
 
 const initialsOf = (name: string) =>
   name
@@ -100,6 +110,7 @@ function resolveSection(pathname: string): StudioSection {
   if (pathname.startsWith("/auditor/articles")) return "articles";
   if (pathname.startsWith("/auditor/comments")) return "comments";
   if (pathname.startsWith("/auditor/settings")) return "settings";
+  if (pathname.startsWith("/auditor/profile")) return "profile";
   return "overview";
 }
 
@@ -127,6 +138,7 @@ export function AuditorShell({ children }: { children: React.ReactNode }) {
   const [pendingCommentsCount, setPendingCommentsCount] = React.useState(
     () => COMMENTS_FIXTURE.filter((c) => c.status !== "VISIBLE").length,
   );
+  const [avatarUrl, setAvatarUrlState] = React.useState<string | null>(null);
 
   const activeSection = resolveSection(pathname);
   const auditorName = user?.name ?? "Tech by Sanskar";
@@ -135,12 +147,35 @@ export function AuditorShell({ children }: { children: React.ReactNode }) {
       ? assignedCategories.map((c) => c.name).join(" & ")
       : "Technology & Science";
 
-  // Sync persisted palette preference on mount
+  // Sync persisted palette and avatar preference on mount
   React.useEffect(() => {
     try {
       const saved = window.localStorage.getItem(PALETTE_STORAGE_KEY);
       if (saved && VALID_PALETTES.includes(saved as CorbelPalette)) {
         setPaletteState(saved as CorbelPalette);
+      }
+      const savedAvatar = window.localStorage.getItem(AVATAR_STORAGE_KEY);
+      if (savedAvatar) {
+        setAvatarUrlState(savedAvatar);
+      }
+    } catch {
+      /* ignore storage access errors */
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (user?.profileImageUrl) {
+      setAvatarUrlState(user.profileImageUrl);
+    }
+  }, [user?.profileImageUrl]);
+
+  const setAvatarUrl = React.useCallback((next: string | null) => {
+    setAvatarUrlState(next);
+    try {
+      if (next) {
+        window.localStorage.setItem(AVATAR_STORAGE_KEY, next);
+      } else {
+        window.localStorage.removeItem(AVATAR_STORAGE_KEY);
       }
     } catch {
       /* ignore storage access errors */
@@ -314,6 +349,7 @@ export function AuditorShell({ children }: { children: React.ReactNode }) {
     { id: "compose", label: "Compose" },
     { id: "comments", label: "Comments", count: pendingCommentsCount },
     { id: "settings", label: "Settings" },
+    { id: "profile", label: "Profile" },
   ];
 
   const studioAlerts: {
@@ -387,6 +423,13 @@ export function AuditorShell({ children }: { children: React.ReactNode }) {
       active: activeSection === "settings",
     },
     {
+      id: "profile",
+      label: "Profile",
+      icon: UserCircle2,
+      href: "/auditor/profile",
+      active: activeSection === "profile",
+    },
+    {
       id: "bell",
       label: "Notifications",
       icon: Bell,
@@ -418,6 +461,8 @@ export function AuditorShell({ children }: { children: React.ReactNode }) {
       liveReaders,
       auditorName,
       scopeLabel,
+      avatarUrl,
+      setAvatarUrl,
       articles,
       setArticles,
       openQueueCount,
@@ -433,6 +478,8 @@ export function AuditorShell({ children }: { children: React.ReactNode }) {
       liveReaders,
       auditorName,
       scopeLabel,
+      avatarUrl,
+      setAvatarUrl,
       articles,
       openQueueCount,
       pendingCommentsCount,
@@ -603,19 +650,30 @@ export function AuditorShell({ children }: { children: React.ReactNode }) {
               </div>
 
               <div className="flex items-center gap-2.5 justify-self-end">
-                <span
-                  className="grid h-10 w-10 place-items-center rounded-full bg-[var(--cb-glass-2)] p-0.5 shadow-[inset_0_0_0_1px_var(--cb-rim)]"
-                  title={auditorName}
+                <Link
+                  href="/auditor/profile"
+                  className="grid h-10 w-10 place-items-center overflow-hidden rounded-full bg-[var(--cb-glass-2)] p-0.5 shadow-[inset_0_0_0_1px_var(--cb-rim)] transition-transform hover:scale-105"
+                  title={`${auditorName} — Open Profile`}
+                  aria-label="Open Auditor profile"
                 >
-                  <CorbelAvatar
-                    m={{
-                      initials: initialsOf(auditorName) || "TS",
-                      name: auditorName,
-                      hue: 188,
-                    }}
-                    size={34}
-                  />
-                </span>
+                  {avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={avatarUrl}
+                      alt={auditorName}
+                      className="h-[34px] w-[34px] rounded-full object-cover"
+                    />
+                  ) : (
+                    <CorbelAvatar
+                      m={{
+                        initials: initialsOf(auditorName) || "TS",
+                        name: auditorName,
+                        hue: 188,
+                      }}
+                      size={34}
+                    />
+                  )}
+                </Link>
                 {isAuthenticated ? (
                   <button
                     type="button"

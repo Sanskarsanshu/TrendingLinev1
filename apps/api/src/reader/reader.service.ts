@@ -56,6 +56,7 @@ export class ReaderService {
       where: { id: userId },
       data: {
         ...(dto.name !== undefined ? { name: dto.name } : {}),
+        ...(dto.designation !== undefined ? { designation: dto.designation } : {}),
         ...(dto.bio !== undefined ? { bio: dto.bio } : {}),
         ...(dto.profileImageUrl !== undefined
           ? { profileImageUrl: dto.profileImageUrl }
