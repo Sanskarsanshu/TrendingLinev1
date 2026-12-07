@@ -5,18 +5,88 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Bell, Check, Clock, Eye } from "lucide-react";
 import { AdSlot } from "@/components/shared/AdSlot";
+import { useAuth } from "@/components/shared/AuthProvider";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { ARTICLES, CATEGORIES } from "@/lib/mock-data";
+import { apiClient } from "@/lib/api-client";
+import { mapPublicArticleToFixture } from "@/lib/article-adapter";
+import { ARTICLES, CATEGORIES, type ArticleFixture } from "@/lib/mock-data";
 
 export default function CategoryPage() {
   const params = useParams<{ slug: string }>();
+  const { isAuthenticated } = useAuth();
   const slug = (params?.slug ?? "technology").toLowerCase();
-  const category =
+  const fallbackCategory =
     CATEGORIES.find((c) => c.slug === slug) ?? CATEGORIES[0]!;
-  const items = ARTICLES.filter((a) => a.categorySlug === category.slug);
-  const displayArticles = items.length > 0 ? items : ARTICLES.slice(0, 3);
+  const fallbackItems = ARTICLES.filter(
+    (a) => a.categorySlug === fallbackCategory.slug,
+  );
+  const [categoryMeta, setCategoryMeta] = React.useState<{
+    id: string;
+    name: string;
+    slug: string;
+    description: string;
+    articleCount: number;
+    subscriberCount: number;
+  }>(fallbackCategory);
+  const [displayArticles, setDisplayArticles] = React.useState<ArticleFixture[]>(
+    fallbackItems.length > 0 ? fallbackItems : ARTICLES.slice(0, 3),
+  );
   const [subscribed, setSubscribed] = React.useState(false);
+
+  React.useEffect(() => {
+    let active = true;
+    apiClient.categories
+      .getBySlug(slug)
+      .then((res) => {
+        if (!active) return;
+        setCategoryMeta({
+          id: res.category.id,
+          name: res.category.name,
+          slug: res.category.slug,
+          description: res.category.description ?? fallbackCategory.description,
+          articleCount: res.meta.total,
+          subscriberCount: fallbackCategory.subscriberCount,
+        });
+        if (res.articles.length > 0) {
+          setDisplayArticles(res.articles.map(mapPublicArticleToFixture));
+        }
+      })
+      .catch(() => undefined);
+
+    if (isAuthenticated) {
+      apiClient.reader
+        .getSubscriptions()
+        .then((subs) => {
+          if (!active) return;
+          setSubscribed(
+            subs.categories.some((c) => c.category.slug === slug),
+          );
+        })
+        .catch(() => undefined);
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [slug, isAuthenticated, fallbackCategory]);
+
+  const handleToggleSubscribe = async () => {
+    const next = !subscribed;
+    setSubscribed(next);
+    if (!isAuthenticated) return;
+    try {
+      if (next) {
+        await apiClient.reader.subscribeCategory(categoryMeta.id);
+      } else {
+        await apiClient.reader.unsubscribeCategory(categoryMeta.id);
+      }
+    } catch {
+      setSubscribed(!next);
+    }
+  };
+
+  const category = categoryMeta;
 
   return (
     <div className="mx-auto max-w-7xl space-y-10 px-4 py-8 sm:px-6">
@@ -39,7 +109,7 @@ export default function CategoryPage() {
           variant={subscribed ? "outline" : "crimson"}
           size="lg"
           iconLeft={subscribed ? <Check /> : <Bell />}
-          onClick={() => setSubscribed((v) => !v)}
+          onClick={() => void handleToggleSubscribe()}
         >
           {subscribed ? `Subscribed to ${category.name}` : `Subscribe to ${category.name}`}
         </Button>

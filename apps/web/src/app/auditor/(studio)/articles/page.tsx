@@ -5,17 +5,63 @@ import Link from "next/link";
 import { Plus, Search } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { useAuth } from "@/components/shared/AuthProvider";
+import { apiClient } from "@/lib/api-client";
 import { ARTICLES, CATEGORIES } from "@/lib/mock-data";
 
 export default function AuditorArticlesPage() {
+  const { isAuthenticated } = useAuth();
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("ALL");
   const [categoryFilter, setCategoryFilter] = React.useState("ALL");
+  const [liveRows, setLiveRows] = React.useState<
+    Array<{
+      id: string;
+      title: string;
+      slug: string;
+      categorySlug: string;
+      categoryName: string;
+      editorialStatus: string;
+      views: number;
+    }> | null
+  >(null);
 
-  const rows = ARTICLES.map((a, idx) => ({
-    ...a,
-    editorialStatus: idx === 4 ? "DRAFT" : idx === 5 ? "SCHEDULED" : "PUBLISHED",
-  })).filter((row) => {
+  React.useEffect(() => {
+    if (!isAuthenticated) return;
+    apiClient.auditor
+      .listArticles({
+        status: statusFilter === "ALL" ? undefined : statusFilter,
+        search: search || undefined,
+      })
+      .then((res) => {
+        setLiveRows(
+          res.data.map((a) => ({
+            id: a.id,
+            title: a.title,
+            slug: a.slug,
+            categorySlug: a.primaryCategory.slug,
+            categoryName: a.primaryCategory.name,
+            editorialStatus: a.status,
+            views: a._count.views,
+          })),
+        );
+      })
+      .catch(() => undefined);
+  }, [isAuthenticated, statusFilter, search]);
+
+  const rows = (
+    liveRows ??
+    ARTICLES.map((a, idx) => ({
+      id: a.id,
+      title: a.title,
+      slug: a.slug,
+      categorySlug: a.categorySlug,
+      categoryName: a.categoryName,
+      editorialStatus:
+        idx === 4 ? "DRAFT" : idx === 5 ? "SCHEDULED" : "PUBLISHED",
+      views: a.views,
+    }))
+  ).filter((row) => {
     const matchQ =
       !search.trim() ||
       row.title.toLowerCase().includes(search.toLowerCase()) ||

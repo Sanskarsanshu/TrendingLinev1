@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -9,6 +10,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   Req,
 } from "@nestjs/common";
@@ -21,14 +23,28 @@ import {
 } from "../common/decorators/auth.decorators";
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe";
 import {
+  AdminUpdateArticleSchema,
   BanReaderSchema,
+  CategoryUpsertSchema,
+  CreateAdvertisementSchema,
   CreateAuditorSchema,
+  CreateTagSchema,
+  ResolveModerationCaseSchema,
+  UpdateAdvertisementSchema,
   UpdateAuditorPermissionsSchema,
   UpdateReaderStatusSchema,
+  UpdateSettingsSchema,
+  type AdminUpdateArticleDto,
   type BanReaderDto,
+  type CategoryUpsertDto,
+  type CreateAdvertisementDto,
   type CreateAuditorDto,
+  type CreateTagDto,
+  type ResolveModerationCaseDto,
+  type UpdateAdvertisementDto,
   type UpdateAuditorPermissionsDto,
   type UpdateReaderStatusDto,
+  type UpdateSettingsDto,
 } from "./admin.dto";
 import { AdminService } from "./admin.service";
 
@@ -129,5 +145,156 @@ export class AdminController {
       page ? Number(page) : 1,
       limit ? Number(limit) : 30,
     );
+  }
+
+  @Get("dashboard")
+  getDashboard(@Query("range") range?: string) {
+    return this.adminService.getDashboard(range);
+  }
+
+  @Get("articles")
+  listArticles(
+    @Query("page") page?: string,
+    @Query("limit") limit?: string,
+    @Query("status") status?: string,
+  ) {
+    return this.adminService.listArticles(page, limit, status);
+  }
+
+  @Patch("articles/:id")
+  updateArticle(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(AdminUpdateArticleSchema))
+    dto: AdminUpdateArticleDto,
+    @CurrentUser() admin: AuthenticatedPrincipal,
+    @Req() req: Request,
+  ) {
+    return this.adminService.updateArticle(id, dto, admin.id, req.ip);
+  }
+
+  @Post("articles/:id/revisions/:revId/restore")
+  @HttpCode(HttpStatus.OK)
+  restoreRevision(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Param("revId", ParseUUIDPipe) revId: string,
+    @CurrentUser() admin: AuthenticatedPrincipal,
+    @Req() req: Request,
+  ) {
+    return this.adminService.restoreArticleRevision(id, revId, admin.id, req.ip);
+  }
+
+  @Post("categories")
+  createCategory(
+    @Body(new ZodValidationPipe(CategoryUpsertSchema)) dto: CategoryUpsertDto,
+    @CurrentUser() admin: AuthenticatedPrincipal,
+    @Req() req: Request,
+  ) {
+    return this.adminService.createCategory(dto, admin.id, req.ip);
+  }
+
+  @Patch("categories/:id")
+  updateCategory(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(CategoryUpsertSchema.partial()))
+    dto: Partial<CategoryUpsertDto>,
+    @CurrentUser() admin: AuthenticatedPrincipal,
+    @Req() req: Request,
+  ) {
+    return this.adminService.updateCategory(id, dto, admin.id, req.ip);
+  }
+
+  @Delete("categories/:id")
+  deleteCategory(
+    @Param("id", ParseUUIDPipe) id: string,
+    @CurrentUser() admin: AuthenticatedPrincipal,
+    @Req() req: Request,
+  ) {
+    return this.adminService.deleteCategory(id, admin.id, req.ip);
+  }
+
+  @Post("tags")
+  createTag(
+    @Body(new ZodValidationPipe(CreateTagSchema)) dto: CreateTagDto,
+    @CurrentUser() admin: AuthenticatedPrincipal,
+    @Req() req: Request,
+  ) {
+    return this.adminService.createTag(dto, admin.id, req.ip);
+  }
+
+  @Delete("tags/:id")
+  deleteTag(
+    @Param("id", ParseUUIDPipe) id: string,
+    @CurrentUser() admin: AuthenticatedPrincipal,
+    @Req() req: Request,
+  ) {
+    return this.adminService.deleteTag(id, admin.id, req.ip);
+  }
+
+  @Get("moderation-cases")
+  listModerationCases(
+    @Query("status") status?: string,
+    @Query("page") page?: string,
+    @Query("limit") limit?: string,
+  ) {
+    return this.adminService.listModerationCases(status, page, limit);
+  }
+
+  @Patch("moderation-cases/:id")
+  resolveModerationCase(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(ResolveModerationCaseSchema))
+    dto: ResolveModerationCaseDto,
+    @CurrentUser() admin: AuthenticatedPrincipal,
+    @Req() req: Request,
+  ) {
+    return this.adminService.resolveModerationCase(id, dto, admin.id, req.ip);
+  }
+
+  @Get("advertisements")
+  listAdvertisements() {
+    return this.adminService.listAdvertisements();
+  }
+
+  @Post("advertisements")
+  createAdvertisement(
+    @Body(new ZodValidationPipe(CreateAdvertisementSchema))
+    dto: CreateAdvertisementDto,
+    @CurrentUser() admin: AuthenticatedPrincipal,
+    @Req() req: Request,
+  ) {
+    return this.adminService.createAdvertisement(dto, admin.id, req.ip);
+  }
+
+  @Patch("advertisements/:id")
+  updateAdvertisement(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(UpdateAdvertisementSchema))
+    dto: UpdateAdvertisementDto,
+    @CurrentUser() admin: AuthenticatedPrincipal,
+    @Req() req: Request,
+  ) {
+    return this.adminService.updateAdvertisement(id, dto, admin.id, req.ip);
+  }
+
+  @Get("email-jobs")
+  listEmailJobs(
+    @Query("page") page?: string,
+    @Query("limit") limit?: string,
+  ) {
+    return this.adminService.listEmailJobs(page, limit);
+  }
+
+  @Get("settings")
+  getSettings() {
+    return this.adminService.getSettings();
+  }
+
+  @Put("settings")
+  updateSettings(
+    @Body(new ZodValidationPipe(UpdateSettingsSchema)) dto: UpdateSettingsDto,
+    @CurrentUser() admin: AuthenticatedPrincipal,
+    @Req() req: Request,
+  ) {
+    return this.adminService.updateSettings(dto, admin.id, req.ip);
   }
 }

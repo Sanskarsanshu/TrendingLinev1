@@ -16,24 +16,103 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { AdSlot } from "@/components/shared/AdSlot";
+import { useAuth } from "@/components/shared/AuthProvider";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { ARTICLES, COMMENTS_FIXTURE } from "@/lib/mock-data";
+import { apiClient } from "@/lib/api-client";
+import { mapPublicArticleToFixture } from "@/lib/article-adapter";
+import {
+  ARTICLES,
+  COMMENTS_FIXTURE,
+  type ArticleFixture,
+  type CommentFixture,
+} from "@/lib/mock-data";
 
 export default function ArticleDetailPage() {
   const params = useParams<{ category: string; slug: string }>();
-  const article =
-    ARTICLES.find((a) => a.slug === params?.slug) ?? ARTICLES[0]!;
-  const related = ARTICLES.filter((a) => a.id !== article.id).slice(0, 4);
+  const { isAuthenticated, user } = useAuth();
+  const slug = params?.slug ?? "";
+  const fallbackArticle = ARTICLES.find((a) => a.slug === slug) ?? ARTICLES[0]!;
 
+  const [article, setArticle] = React.useState<ArticleFixture>(fallbackArticle);
+  const [related, setRelated] = React.useState<ArticleFixture[]>(
+    ARTICLES.filter((a) => a.id !== fallbackArticle.id).slice(0, 4),
+  );
   const [progress, setProgress] = React.useState(0);
   const [fontSize, setFontSize] = React.useState<"sm" | "md" | "lg">("md");
   const [liked, setLiked] = React.useState(false);
+  const [likeDelta, setLikeDelta] = React.useState(0);
   const [bookmarked, setBookmarked] = React.useState(false);
   const [followingAuthor, setFollowingAuthor] = React.useState(false);
   const [commentText, setCommentText] = React.useState("");
-  const [comments, setComments] = React.useState(COMMENTS_FIXTURE);
+  const [comments, setComments] = React.useState<CommentFixture[]>(COMMENTS_FIXTURE);
   const [copied, setCopied] = React.useState(false);
+  const isLiveArticleRef = React.useRef(false);
+
+  React.useEffect(() => {
+    let active = true;
+    if (!slug) return;
+    apiClient.articles
+      .getBySlug(slug)
+      .then((live) => {
+        if (!active) return;
+        isLiveArticleRef.current = true;
+        setArticle(mapPublicArticleToFixture(live));
+        setLiked(Boolean(live.viewerState?.likedByMe));
+        setBookmarked(Boolean(live.viewerState?.bookmarkedByMe));
+        setFollowingAuthor(Boolean(live.viewerState?.followingAuthor));
+        setLikeDelta(0);
+        void apiClient.articles.recordView(live.id, { progressPct: 10 }).catch(() => undefined);
+        void apiClient.comments
+          .listForArticle(live.id)
+          .then((cmtRes) => {
+            if (!active) return;
+            setComments(
+              cmtRes.data.map((c) => ({
+                id: c.id,
+                articleId: live.id,
+                articleTitle: live.title,
+                authorName: c.author.name,
+                authorRole: c.author.role,
+                status: "VISIBLE",
+                content: c.content,
+                createdAt: new Date(c.createdAt).toLocaleString(),
+                likes: c.likeCount,
+                flags: 0,
+                replies: c.replies.map((r) => ({
+                  id: r.id,
+                  articleId: live.id,
+                  articleTitle: live.title,
+                  authorName: r.author.name,
+                  authorRole: r.author.role,
+                  status: "VISIBLE",
+                  content: r.content,
+                  createdAt: new Date(r.createdAt).toLocaleString(),
+                  likes: r.likeCount,
+                  flags: 0,
+                })),
+              })),
+            );
+          })
+          .catch(() => undefined);
+        void apiClient.articles
+          .list({ category: live.primaryCategory.slug, limit: 5 })
+          .then((rel) => {
+            if (!active) return;
+            const mapped = rel.data
+              .filter((a) => a.id !== live.id)
+              .slice(0, 4)
+              .map(mapPublicArticleToFixture);
+            if (mapped.length > 0) setRelated(mapped);
+          })
+          .catch(() => undefined);
+      })
+      .catch(() => undefined);
+
+    return () => {
+      active = false;
+    };
+  }, [slug]);
 
   React.useEffect(() => {
     const onScroll = () => {
@@ -45,25 +124,79 @@ export default function ArticleDetailPage() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
-  const handleAddComment = (e: React.FormEvent) => {
+  const handleToggleLike = async () => {
+    const next = !liked;
+    setLiked(next);
+    setLikeDelta((d) => d + (next ? 1 : -1));
+    if (isLiveArticleRef.current && isAuthenticated) {
+      try {
+        const res = await apiClient.articles.toggleLike(article.id);
+        setLiked(res.liked);
+      } catch {
+        setLiked(!next);
+        setLikeDelta((d) => d + (next ? -1 : 1));
+      }
+    }
+  };
+
+  const handleToggleBookmark = async () => {
+    const next = !bookmarked;
+    setBookmarked(next);
+    if (isLiveArticleRef.current && isAuthenticated) {
+      try {
+        const res = await apiClient.articles.toggleBookmark(article.id);
+        setBookmarked(res.bookmarked);
+      } catch {
+        setBookmarked(!next);
+      }
+    }
+  };
+
+  const handleToggleFollowAuthor = async () => {
+    const next = !followingAuthor;
+    setFollowingAuthor(next);
+    if (isLiveArticleRef.current && isAuthenticated) {
+      try {
+        if (next) {
+          await apiClient.reader.subscribeCreator(article.authorId);
+        } else {
+          await apiClient.reader.unsubscribeCreator(article.authorId);
+        }
+      } catch {
+        setFollowingAuthor(!next);
+      }
+    }
+  };
+
+  const handleAddComment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!commentText.trim()) return;
+    const content = commentText.trim();
+    if (!content) return;
+    setCommentText("");
+
+    if (isLiveArticleRef.current && isAuthenticated) {
+      try {
+        await apiClient.comments.create(article.id, content);
+      } catch {
+        // fallback to optimistic local view
+      }
+    }
+
     setComments((prev) => [
       {
         id: `cmt-local-${Date.now()}`,
         articleId: article.id,
         articleTitle: article.title,
-        authorName: "Signed-in Reader",
-        authorRole: "READER",
+        authorName: user?.name ?? "Signed-in Reader",
+        authorRole: user?.role ?? "READER",
         status: "VISIBLE",
-        content: commentText.trim(),
+        content,
         createdAt: "Just now",
         likes: 0,
         flags: 0,
       },
       ...prev,
     ]);
-    setCommentText("");
   };
 
   const handleShare = () => {
@@ -129,7 +262,7 @@ export default function ArticleDetailPage() {
           <aside className="hidden lg:flex lg:col-span-1 flex-col items-center gap-3 sticky top-36 self-start">
             <button
               type="button"
-              onClick={() => setLiked((v) => !v)}
+              onClick={() => void handleToggleLike()}
               aria-label="Like article"
               className={`flex h-10 w-10 items-center justify-center rounded-full border transition-colors ${
                 liked
@@ -140,12 +273,12 @@ export default function ArticleDetailPage() {
               <Heart className="h-4 w-4" aria-hidden="true" />
             </button>
             <span className="text-xs font-semibold text-[var(--text-muted)]">
-              {article.likes + (liked ? 1 : 0)}
+              {Math.max(0, article.likes + likeDelta)}
             </span>
 
             <button
               type="button"
-              onClick={() => setBookmarked((v) => !v)}
+              onClick={() => void handleToggleBookmark()}
               aria-label="Bookmark article"
               className={`mt-2 flex h-10 w-10 items-center justify-center rounded-full border transition-colors ${
                 bookmarked
@@ -214,7 +347,7 @@ export default function ArticleDetailPage() {
                   size="sm"
                   variant={followingAuthor ? "outline" : "primary"}
                   iconLeft={followingAuthor ? <Check /> : <Plus />}
-                  onClick={() => setFollowingAuthor((v) => !v)}
+                  onClick={() => void handleToggleFollowAuthor()}
                 >
                   {followingAuthor ? "Following Creator" : "Follow Creator"}
                 </Button>
@@ -275,11 +408,11 @@ export default function ArticleDetailPage() {
               <div className="flex items-center gap-4 text-sm font-medium text-[var(--text-secondary)]">
                 <button
                   type="button"
-                  onClick={() => setLiked((v) => !v)}
+                  onClick={() => void handleToggleLike()}
                   className="inline-flex items-center gap-1.5 hover:text-[var(--brand-crimson)]"
                 >
                   <Heart className="h-4 w-4" aria-hidden="true" />
-                  {article.likes + (liked ? 1 : 0)} Likes
+                  {article.likes + likeDelta} Likes
                 </button>
                 <a
                   href="#comments"
@@ -290,7 +423,7 @@ export default function ArticleDetailPage() {
                 </a>
                 <button
                   type="button"
-                  onClick={() => setBookmarked((v) => !v)}
+                  onClick={() => void handleToggleBookmark()}
                   className="inline-flex items-center gap-1.5 hover:text-[var(--brand-primary)]"
                 >
                   <Bookmark className="h-4 w-4" aria-hidden="true" />

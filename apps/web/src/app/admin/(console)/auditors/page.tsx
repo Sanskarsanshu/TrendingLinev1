@@ -6,8 +6,10 @@ import {
   type AuditorPermissionKey,
 } from "@trendinglines/shared-types";
 import { Plus, ShieldCheck } from "lucide-react";
+import { useAuth } from "@/components/shared/AuthProvider";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { apiClient } from "@/lib/api-client";
 import {
   AUDITOR_ACCOUNTS,
   CATEGORIES,
@@ -15,8 +17,12 @@ import {
 } from "@/lib/mock-data";
 
 export default function AdminAuditorsPage() {
+  const { isAuthenticated } = useAuth();
   const [auditors, setAuditors] =
     React.useState<AuditorAccountFixture[]>(AUDITOR_ACCOUNTS);
+  const [categories, setCategories] = React.useState<
+    Array<{ id: string; name: string }>
+  >(CATEGORIES.map((c) => ({ id: c.id, name: c.name })));
   const [showCreate, setShowCreate] = React.useState(false);
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
@@ -25,6 +31,43 @@ export default function AdminAuditorsPage() {
   const [selectedPerms, setSelectedPerms] = React.useState<
     AuditorPermissionKey[]
   >(["article:create", "article:edit_own", "article:publish", "analytics:view_own"]);
+
+  React.useEffect(() => {
+    apiClient.categories
+      .list()
+      .then((cats) => {
+        if (cats.length > 0) {
+          setCategories(cats.map((c) => ({ id: c.id, name: c.name })));
+        }
+      })
+      .catch(() => undefined);
+
+    if (!isAuthenticated) return;
+    apiClient.admin
+      .listAuditors()
+      .then((list) => {
+        if (list.length > 0) {
+          setAuditors(
+            list.map((a) => ({
+              id: a.id,
+              name: a.name,
+              email: a.email,
+              designation: a.designation ?? "Editorial Auditor",
+              status: a.status as AuditorAccountFixture["status"],
+              assignedCategories: a.auditorCategoryAssignments.map(
+                (c) => c.category.name,
+              ),
+              permissions: a.auditorPermissions.map((p) => p.permission),
+              publishedCount: 0,
+              lastLogin: a.lastLoginAt
+                ? new Date(a.lastLoginAt).toLocaleString()
+                : "Invite pending",
+            })),
+          );
+        }
+      })
+      .catch(() => undefined);
+  }, [isAuthenticated]);
 
   const toggleCat = (catName: string) => {
     setSelectedCats((prev) =>
@@ -40,9 +83,46 @@ export default function AdminAuditorsPage() {
     );
   };
 
-  const handleProvision = (e: React.FormEvent) => {
+  const handleProvision = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !email.trim()) return;
+
+    const categoryIds = categories
+      .filter((c) => selectedCats.includes(c.name))
+      .map((c) => c.id);
+
+    if (isAuthenticated && categoryIds.length > 0) {
+      try {
+        const res = await apiClient.admin.createAuditor({
+          name: name.trim(),
+          email: email.trim(),
+          designation,
+          categoryIds,
+          permissions: selectedPerms,
+        });
+        setAuditors((prev) => [
+          {
+            id: res.auditor.id,
+            name: res.auditor.name,
+            email: res.auditor.email,
+            designation,
+            status: "PENDING_VERIFICATION",
+            assignedCategories: selectedCats,
+            permissions: selectedPerms,
+            publishedCount: 0,
+            lastLogin: "Invite sent (single-use)",
+          },
+          ...prev,
+        ]);
+        setName("");
+        setEmail("");
+        setShowCreate(false);
+        return;
+      } catch {
+        // fallback below if API call fails in preview
+      }
+    }
+
     setAuditors((prev) => [
       {
         id: `aud-${Date.now()}`,
@@ -70,6 +150,9 @@ export default function AdminAuditorsPage() {
           : a,
       ),
     );
+    if (isAuthenticated && !id.startsWith("aud-")) {
+      void apiClient.admin.suspendAuditor(id).catch(() => undefined);
+    }
   };
 
   return (
@@ -136,7 +219,7 @@ export default function AdminAuditorsPage() {
                 Assigned Categories
               </p>
               <div className="flex flex-wrap gap-2">
-                {CATEGORIES.map((c) => {
+                {categories.map((c) => {
                   const active = selectedCats.includes(c.name);
                   return (
                     <button

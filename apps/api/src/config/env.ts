@@ -23,6 +23,8 @@ const envSchema = z.object({
     .string()
     .optional()
     .default("http://localhost:4000/api/v1/auth/google/callback"),
+  RESEND_WEBHOOK_SECRET: z.string().optional().default(""),
+  EMAIL_UNSUBSCRIBE_SECRET: z.string().optional().default(""),
 });
 
 export type AppEnv = z.infer<typeof envSchema> & {

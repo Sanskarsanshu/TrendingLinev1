@@ -5,15 +5,28 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import type { Prisma } from "@trendinglines/database";
 import { AuditService } from "../audit/audit.service";
 import { PasswordService } from "../common/crypto/password.service";
+import { slugify } from "../common/utils/content";
+import {
+  buildPaginationMeta,
+  normalizePagination,
+} from "../common/utils/pagination";
 import { loadEnv } from "../config/env";
 import { PrismaService } from "../prisma/prisma.service";
 import type {
+  AdminUpdateArticleDto,
   BanReaderDto,
+  CategoryUpsertDto,
+  CreateAdvertisementDto,
   CreateAuditorDto,
+  CreateTagDto,
+  ResolveModerationCaseDto,
+  UpdateAdvertisementDto,
   UpdateAuditorPermissionsDto,
   UpdateReaderStatusDto,
+  UpdateSettingsDto,
 } from "./admin.dto";
 
 @Injectable()
@@ -449,5 +462,564 @@ export class AdminService {
         data: { revokedAt: new Date() },
       });
     });
+  }
+
+  async getDashboard(range = "30d") {
+    const now = Date.now();
+    const days =
+      range === "today" ? 1 : range === "7d" ? 7 : range === "90d" ? 90 : 30;
+    const since = new Date(now - days * 24 * 60 * 60 * 1000);
+
+    const [
+      readerCount,
+      auditorCount,
+      publishedArticles,
+      draftArticles,
+      recentViews,
+      openModerationCases,
+      queuedEmailJobs,
+    ] = await Promise.all([
+      this.prisma.user.count({ where: { role: "READER", deletedAt: null } }),
+      this.prisma.user.count({ where: { role: "AUDITOR", deletedAt: null } }),
+      this.prisma.article.count({
+        where: { status: "PUBLISHED", deletedAt: null },
+      }),
+      this.prisma.article.count({
+        where: { status: "DRAFT", deletedAt: null },
+      }),
+      this.prisma.articleView.count({
+        where: { viewedAt: { gte: since } },
+      }),
+      this.prisma.moderationCase.count({
+        where: { status: { in: ["PENDING", "UNDER_REVIEW"] } },
+      }),
+      this.prisma.emailJob.count({ where: { status: "QUEUED" } }),
+    ]);
+
+    return {
+      range,
+      kpis: {
+        readers: readerCount,
+        auditors: auditorCount,
+        publishedArticles,
+        draftArticles,
+        recentViews,
+        openModerationCases,
+        queuedEmailJobs,
+      },
+    };
+  }
+
+  async listArticles(page?: string, limit?: string, status?: string) {
+    const pagination = normalizePagination(page, limit);
+    const where: Prisma.ArticleWhereInput = {
+      deletedAt: null,
+      ...(status ? { status: status as Prisma.EnumArticleStatusFilter } : {}),
+    };
+
+    const [items, total] = await Promise.all([
+      this.prisma.article.findMany({
+        where,
+        skip: pagination.skip,
+        take: pagination.limit,
+        orderBy: [{ updatedAt: "desc" }],
+        include: {
+          author: { select: { id: true, name: true, email: true } },
+          primaryCategory: { select: { id: true, name: true, slug: true } },
+          _count: { select: { views: true, comments: true } },
+        },
+      }),
+      this.prisma.article.count({ where }),
+    ]);
+
+    return {
+      success: true as const,
+      data: items,
+      meta: buildPaginationMeta(pagination.page, pagination.limit, total),
+    };
+  }
+
+  async updateArticle(
+    articleId: string,
+    dto: AdminUpdateArticleDto,
+    adminId: string,
+    ip?: string | null,
+  ) {
+    const existing = await this.prisma.article.findFirst({
+      where: { id: articleId, deletedAt: null },
+    });
+    if (!existing) {
+      throw new NotFoundException({
+        code: "ARTICLE_NOT_FOUND",
+        message: "Article not found.",
+      });
+    }
+
+    const updated = await this.prisma.article.update({
+      where: { id: articleId },
+      data: {
+        ...(dto.title !== undefined ? { title: dto.title } : {}),
+        ...(dto.status !== undefined
+          ? {
+              status: dto.status,
+              ...(dto.status === "PUBLISHED" && !existing.publishedAt
+                ? { publishedAt: new Date() }
+                : {}),
+            }
+          : {}),
+        ...(dto.isBreaking !== undefined ? { isBreaking: dto.isBreaking } : {}),
+        ...(dto.isFeatured !== undefined ? { isFeatured: dto.isFeatured } : {}),
+        ...(dto.isPinned !== undefined ? { isPinned: dto.isPinned } : {}),
+        ...(dto.authorId !== undefined ? { authorId: dto.authorId } : {}),
+        ...(dto.primaryCategoryId !== undefined
+          ? { primaryCategoryId: dto.primaryCategoryId }
+          : {}),
+      },
+    });
+
+    await this.auditService.record({
+      actorId: adminId,
+      action: "ADMIN_ARTICLE_UPDATED",
+      entityType: "Article",
+      entityId: articleId,
+      metadata: dto,
+      ip,
+    });
+
+    return updated;
+  }
+
+  async restoreArticleRevision(
+    articleId: string,
+    revId: string,
+    adminId: string,
+    ip?: string | null,
+  ) {
+    const revision = await this.prisma.articleRevision.findFirst({
+      where: { id: revId, articleId },
+    });
+    if (!revision) {
+      throw new NotFoundException({
+        code: "REVISION_NOT_FOUND",
+        message: "Article revision not found.",
+      });
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const current = await tx.article.findUnique({ where: { id: articleId } });
+      if (!current) {
+        throw new NotFoundException({
+          code: "ARTICLE_NOT_FOUND",
+          message: "Article not found.",
+        });
+      }
+
+      const latest = await tx.articleRevision.findFirst({
+        where: { articleId },
+        orderBy: { revisionNumber: "desc" },
+        select: { revisionNumber: true },
+      });
+
+      const restored = await tx.article.update({
+        where: { id: articleId },
+        data: { contentJson: revision.newContent as Prisma.InputJsonValue },
+      });
+
+      await tx.articleRevision.create({
+        data: {
+          articleId,
+          revisionNumber: (latest?.revisionNumber ?? 0) + 1,
+          editorId: adminId,
+          previousContent: current.contentJson as Prisma.InputJsonValue,
+          newContent: revision.newContent as Prisma.InputJsonValue,
+          changeSummary: `Restored revision #${revision.revisionNumber}`,
+        },
+      });
+
+      return restored;
+    });
+
+    await this.auditService.record({
+      actorId: adminId,
+      action: "ARTICLE_REVISION_RESTORED",
+      entityType: "Article",
+      entityId: articleId,
+      metadata: { revisionId: revId },
+      ip,
+    });
+
+    return updated;
+  }
+
+  async createCategory(
+    dto: CategoryUpsertDto,
+    adminId: string,
+    ip?: string | null,
+  ) {
+    const slug = slugify(dto.slug ?? dto.name);
+    const existing = await this.prisma.category.findUnique({ where: { slug } });
+    if (existing) {
+      throw new ConflictException({
+        code: "CATEGORY_SLUG_EXISTS",
+        message: "A category with this slug already exists.",
+      });
+    }
+
+    const created = await this.prisma.category.create({
+      data: {
+        name: dto.name,
+        slug,
+        description: dto.description ?? null,
+        displayOrder: dto.displayOrder ?? 0,
+        isActive: dto.isActive ?? true,
+        seoTitle: dto.seoTitle ?? null,
+        metaDescription: dto.metaDescription ?? null,
+      },
+    });
+
+    await this.auditService.record({
+      actorId: adminId,
+      action: "CATEGORY_CREATED",
+      entityType: "Category",
+      entityId: created.id,
+      metadata: { slug: created.slug },
+      ip,
+    });
+
+    return created;
+  }
+
+  async updateCategory(
+    categoryId: string,
+    dto: Partial<CategoryUpsertDto>,
+    adminId: string,
+    ip?: string | null,
+  ) {
+    const existing = await this.prisma.category.findUnique({
+      where: { id: categoryId },
+    });
+    if (!existing) {
+      throw new NotFoundException({
+        code: "CATEGORY_NOT_FOUND",
+        message: "Category not found.",
+      });
+    }
+
+    const updated = await this.prisma.category.update({
+      where: { id: categoryId },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name } : {}),
+        ...(dto.slug !== undefined ? { slug: slugify(dto.slug) } : {}),
+        ...(dto.description !== undefined
+          ? { description: dto.description }
+          : {}),
+        ...(dto.displayOrder !== undefined
+          ? { displayOrder: dto.displayOrder }
+          : {}),
+        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+        ...(dto.seoTitle !== undefined ? { seoTitle: dto.seoTitle } : {}),
+        ...(dto.metaDescription !== undefined
+          ? { metaDescription: dto.metaDescription }
+          : {}),
+      },
+    });
+
+    await this.auditService.record({
+      actorId: adminId,
+      action: "CATEGORY_UPDATED",
+      entityType: "Category",
+      entityId: categoryId,
+      metadata: dto,
+      ip,
+    });
+
+    return updated;
+  }
+
+  async deleteCategory(
+    categoryId: string,
+    adminId: string,
+    ip?: string | null,
+  ) {
+    const articleCount = await this.prisma.article.count({
+      where: { primaryCategoryId: categoryId, deletedAt: null },
+    });
+    if (articleCount > 0) {
+      throw new ConflictException({
+        code: "CATEGORY_IN_USE",
+        message: "Reassign or archive articles before deleting this category.",
+      });
+    }
+
+    await this.prisma.category.delete({ where: { id: categoryId } });
+    await this.auditService.record({
+      actorId: adminId,
+      action: "CATEGORY_DELETED",
+      entityType: "Category",
+      entityId: categoryId,
+      ip,
+    });
+    return { deleted: true };
+  }
+
+  async createTag(dto: CreateTagDto, adminId: string, ip?: string | null) {
+    const slug = slugify(dto.name);
+    const created = await this.prisma.tag.upsert({
+      where: { slug },
+      create: { name: dto.name, slug },
+      update: { name: dto.name },
+    });
+
+    await this.auditService.record({
+      actorId: adminId,
+      action: "TAG_CREATED",
+      entityType: "Tag",
+      entityId: created.id,
+      ip,
+    });
+    return created;
+  }
+
+  async deleteTag(tagId: string, adminId: string, ip?: string | null) {
+    await this.prisma.tag.delete({ where: { id: tagId } });
+    await this.auditService.record({
+      actorId: adminId,
+      action: "TAG_DELETED",
+      entityType: "Tag",
+      entityId: tagId,
+      ip,
+    });
+    return { deleted: true };
+  }
+
+  async listModerationCases(status?: string, page?: string, limit?: string) {
+    const pagination = normalizePagination(page, limit);
+    const where: Prisma.ModerationCaseWhereInput = status
+      ? { status: status as Prisma.EnumModerationCaseStatusFilter }
+      : {};
+
+    const [items, total] = await Promise.all([
+      this.prisma.moderationCase.findMany({
+        where,
+        skip: pagination.skip,
+        take: pagination.limit,
+        orderBy: [{ createdAt: "desc" }],
+        include: {
+          reporter: { select: { id: true, name: true, role: true } },
+          reportedUser: {
+            select: { id: true, name: true, email: true, status: true },
+          },
+          evidence: true,
+        },
+      }),
+      this.prisma.moderationCase.count({ where }),
+    ]);
+
+    return {
+      success: true as const,
+      data: items,
+      meta: buildPaginationMeta(pagination.page, pagination.limit, total),
+    };
+  }
+
+  async resolveModerationCase(
+    caseId: string,
+    dto: ResolveModerationCaseDto,
+    adminId: string,
+    ip?: string | null,
+  ) {
+    const modCase = await this.prisma.moderationCase.findUnique({
+      where: { id: caseId },
+    });
+    if (!modCase) {
+      throw new NotFoundException({
+        code: "MODERATION_CASE_NOT_FOUND",
+        message: "Moderation case not found.",
+      });
+    }
+
+    const isTerminal =
+      dto.status === "APPROVED" ||
+      dto.status === "REJECTED" ||
+      dto.status === "RESOLVED";
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const next = await tx.moderationCase.update({
+        where: { id: caseId },
+        data: {
+          status: dto.status,
+          resolution: dto.resolution ?? modCase.resolution,
+          assignedAdminId: adminId,
+          resolvedAt: isTerminal ? new Date() : null,
+        },
+      });
+
+      await tx.moderationAction.create({
+        data: {
+          caseId,
+          actorId: adminId,
+          actionType: `STATUS_${dto.status}`,
+          notes: dto.notes ?? dto.resolution ?? null,
+        },
+      });
+
+      return next;
+    });
+
+    await this.auditService.record({
+      actorId: adminId,
+      action: "MODERATION_CASE_UPDATED",
+      entityType: "ModerationCase",
+      entityId: caseId,
+      metadata: { status: dto.status, resolution: dto.resolution },
+      ip,
+    });
+
+    return updated;
+  }
+
+  async listAdvertisements() {
+    return this.prisma.advertisement.findMany({
+      orderBy: [{ priority: "desc" }, { createdAt: "desc" }],
+      include: {
+        campaign: {
+          include: {
+            advertiser: { select: { id: true, name: true } },
+          },
+        },
+        _count: { select: { events: true } },
+      },
+    });
+  }
+
+  async createAdvertisement(
+    dto: CreateAdvertisementDto,
+    adminId: string,
+    ip?: string | null,
+  ) {
+    const startsAt = new Date(dto.startsAt);
+    const endsAt = new Date(dto.endsAt);
+    if (endsAt <= startsAt) {
+      throw new BadRequestException({
+        code: "INVALID_CAMPAIGN_DATES",
+        message: "endsAt must be after startsAt.",
+      });
+    }
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const advertiser = await tx.advertiser.create({
+        data: {
+          name: dto.advertiserName,
+          contactEmail: dto.advertiserEmail ?? null,
+        },
+      });
+
+      const campaign = await tx.adCampaign.create({
+        data: {
+          advertiserId: advertiser.id,
+          name: dto.campaignName,
+          startsAt,
+          endsAt,
+          isActive: dto.isActive,
+        },
+      });
+
+      return tx.advertisement.create({
+        data: {
+          campaignId: campaign.id,
+          title: dto.title,
+          creativeUrl: dto.creativeUrl,
+          destinationUrl: dto.destinationUrl,
+          placement: dto.placement,
+          priority: dto.priority,
+          isActive: dto.isActive,
+        },
+      });
+    });
+
+    await this.auditService.record({
+      actorId: adminId,
+      action: "ADVERTISEMENT_CREATED",
+      entityType: "Advertisement",
+      entityId: created.id,
+      metadata: { placement: dto.placement },
+      ip,
+    });
+
+    return created;
+  }
+
+  async updateAdvertisement(
+    adId: string,
+    dto: UpdateAdvertisementDto,
+    adminId: string,
+    ip?: string | null,
+  ) {
+    const updated = await this.prisma.advertisement.update({
+      where: { id: adId },
+      data: dto,
+    });
+
+    await this.auditService.record({
+      actorId: adminId,
+      action: "ADVERTISEMENT_UPDATED",
+      entityType: "Advertisement",
+      entityId: adId,
+      metadata: dto,
+      ip,
+    });
+
+    return updated;
+  }
+
+  async listEmailJobs(page?: string, limit?: string) {
+    const pagination = normalizePagination(page, limit);
+    const [items, total] = await Promise.all([
+      this.prisma.emailJob.findMany({
+        skip: pagination.skip,
+        take: pagination.limit,
+        orderBy: { createdAt: "desc" },
+      }),
+      this.prisma.emailJob.count(),
+    ]);
+
+    return {
+      success: true as const,
+      data: items,
+      meta: buildPaginationMeta(pagination.page, pagination.limit, total),
+    };
+  }
+
+  async getSettings() {
+    return this.prisma.platformSetting.findMany({
+      orderBy: { key: "asc" },
+    });
+  }
+
+  async updateSettings(
+    dto: UpdateSettingsDto,
+    adminId: string,
+    ip?: string | null,
+  ) {
+    const entries = Object.entries(dto.settings);
+    await this.prisma.$transaction(async (tx) => {
+      for (const [key, value] of entries) {
+        await tx.platformSetting.upsert({
+          where: { key },
+          create: { key, value: value as Prisma.InputJsonValue },
+          update: { value: value as Prisma.InputJsonValue },
+        });
+      }
+    });
+
+    await this.auditService.record({
+      actorId: adminId,
+      action: "PLATFORM_SETTINGS_UPDATED",
+      entityType: "PlatformSetting",
+      metadata: { keys: entries.map(([k]) => k) },
+      ip,
+    });
+
+    return this.getSettings();
   }
 }

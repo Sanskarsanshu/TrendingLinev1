@@ -11,23 +11,54 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { useAuth } from "@/components/shared/AuthProvider";
+import { apiClient } from "@/lib/api-client";
 import { COMMENTS_FIXTURE, type CommentFixture } from "@/lib/mock-data";
 
 export default function AuditorCommentsPage() {
-  const [comments, setComments] = React.useState<CommentFixture[]>(COMMENTS_FIXTURE);
+  const { isAuthenticated } = useAuth();
+  const [comments, setComments] = React.useState<
+    Array<CommentFixture & { authorId?: string }>
+  >(COMMENTS_FIXTURE);
   const [filter, setFilter] = React.useState<"ALL" | "VISIBLE" | "PENDING" | "HIDDEN">(
     "ALL",
   );
   const [search, setSearch] = React.useState("");
-  const [escalatingFor, setEscalatingFor] = React.useState<CommentFixture | null>(
-    null,
-  );
+  const [escalatingFor, setEscalatingFor] = React.useState<
+    (CommentFixture & { authorId?: string }) | null
+  >(null);
   const [escalationReason, setEscalationReason] = React.useState(
     "Repeated malicious links",
   );
   const [escalatedBanner, setEscalatedBanner] = React.useState<string | null>(
     null,
   );
+
+  React.useEffect(() => {
+    if (!isAuthenticated) return;
+    apiClient.auditor
+      .listComments()
+      .then((res) => {
+        if (res.data.length > 0) {
+          setComments(
+            res.data.map((c) => ({
+              id: c.id,
+              articleId: c.article.id,
+              articleTitle: c.article.title,
+              authorId: c.user.id,
+              authorName: c.user.name,
+              authorRole: c.user.role,
+              status: c.status as CommentFixture["status"],
+              content: c.content,
+              createdAt: new Date(c.createdAt).toLocaleString(),
+              likes: c._count.likes,
+              flags: c._count.reports,
+            })),
+          );
+        }
+      })
+      .catch(() => undefined);
+  }, [isAuthenticated]);
 
   const visibleRows = comments.filter((c) => {
     const statusOk = filter === "ALL" || c.status === filter;
@@ -42,11 +73,32 @@ export default function AuditorCommentsPage() {
     setComments((prev) =>
       prev.map((c) => (c.id === id ? { ...c, status } : c)),
     );
+    if (isAuthenticated && (status === "VISIBLE" || status === "HIDDEN")) {
+      void apiClient.auditor
+        .moderateComment(id, {
+          status,
+          reason: status === "HIDDEN" ? "Hidden by Auditor" : "Approved by Auditor",
+        })
+        .catch(() => undefined);
+    }
   };
 
   const submitEscalation = (e: React.FormEvent) => {
     e.preventDefault();
     if (!escalatingFor) return;
+    if (isAuthenticated && escalatingFor.authorId) {
+      void apiClient.auditor
+        .createModerationCase({
+          reportedUserId: escalatingFor.authorId,
+          articleId: escalatingFor.articleId,
+          commentId: escalatingFor.id,
+          reason: escalationReason,
+          severity: "HIGH",
+          description: `Escalated comment: "${escalatingFor.content.slice(0, 180)}"`,
+          evidenceSummary: escalatingFor.content,
+        })
+        .catch(() => undefined);
+    }
     setEscalatedBanner(
       `Moderation case raised to Super Admin for ${escalatingFor.authorName} (${escalationReason}).`,
     );

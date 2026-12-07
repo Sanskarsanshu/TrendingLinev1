@@ -2,15 +2,45 @@
 
 import * as React from "react";
 import { ShieldAlert, X } from "lucide-react";
+import { useAuth } from "@/components/shared/AuthProvider";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { apiClient } from "@/lib/api-client";
 import { MODERATION_CASES, type ModerationCaseFixture } from "@/lib/mock-data";
 
 export default function AdminModerationPage() {
+  const { isAuthenticated } = useAuth();
   const [cases, setCases] =
     React.useState<ModerationCaseFixture[]>(MODERATION_CASES);
   const [selected, setSelected] =
     React.useState<ModerationCaseFixture | null>(null);
+
+  React.useEffect(() => {
+    if (!isAuthenticated) return;
+    apiClient.admin
+      .listModerationCases()
+      .then((res) => {
+        if (res.data.length > 0) {
+          setCases(
+            res.data.map((mc) => ({
+              id: mc.id,
+              reportedUser: mc.reportedUser.name,
+              reportedEmail: mc.reportedUser.email,
+              reportedByAuditor: mc.reporter.name,
+              articleTitle: "Escalated platform report",
+              commentSnippet: mc.description,
+              reason: mc.reason,
+              severity: mc.severity as ModerationCaseFixture["severity"],
+              status: mc.status as ModerationCaseFixture["status"],
+              createdAt: new Date(mc.createdAt).toLocaleString(),
+              evidenceSummary:
+                mc.evidence[0]?.summary ?? mc.resolution ?? mc.description,
+            })),
+          );
+        }
+      })
+      .catch(() => undefined);
+  }, [isAuthenticated]);
 
   const resolveCase = (
     id: string,
@@ -21,6 +51,15 @@ export default function AdminModerationPage() {
       prev.map((c) => (c.id === id ? { ...c, status, evidenceSummary: note } : c)),
     );
     setSelected(null);
+    if (isAuthenticated && !id.startsWith("mc-") && status !== "PENDING") {
+      void apiClient.admin
+        .resolveModerationCase(id, {
+          status,
+          resolution: note,
+          notes: note,
+        })
+        .catch(() => undefined);
+    }
   };
 
   return (

@@ -14,28 +14,89 @@ import {
   Sparkles,
 } from "lucide-react";
 import { AdSlot } from "@/components/shared/AdSlot";
+import { useAuth } from "@/components/shared/AuthProvider";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { apiClient } from "@/lib/api-client";
+import { mapPublicArticleToFixture } from "@/lib/article-adapter";
 import { ARTICLES, CATEGORIES, CREATORS } from "@/lib/mock-data";
 
 export default function ReaderHomePage() {
+  const { isAuthenticated } = useAuth();
+  const [articles, setArticles] = React.useState(ARTICLES);
+  const [categories, setCategories] = React.useState(CATEGORIES);
   const [activeCategory, setActiveCategory] = React.useState<string>("all");
   const [followedCreators, setFollowedCreators] = React.useState<string[]>([
     "cr-sanskar",
   ]);
   const carouselRef = React.useRef<HTMLDivElement>(null);
 
-  const heroLead = ARTICLES[0]!;
-  const heroRail = ARTICLES.slice(1, 5);
+  React.useEffect(() => {
+    let active = true;
+    apiClient.articles
+      .recommended(12)
+      .then((items) => {
+        if (active && items.length >= 4) {
+          setArticles(items.map(mapPublicArticleToFixture));
+        }
+      })
+      .catch(() => undefined);
+
+    apiClient.categories
+      .list()
+      .then((cats) => {
+        if (active && cats.length > 0) {
+          setCategories(
+            cats.map((c) => ({
+              id: c.id,
+              name: c.name,
+              slug: c.slug,
+              description: c.description ?? "",
+              articleCount: c._count?.primaryArticles ?? 0,
+              subscriberCount: 0,
+              color: "#132e57",
+            })),
+          );
+        }
+      })
+      .catch(() => undefined);
+
+    if (isAuthenticated) {
+      apiClient.reader
+        .getSubscriptions()
+        .then((subs) => {
+          if (active && subs.creators.length > 0) {
+            setFollowedCreators(subs.creators.map((c) => c.creatorId));
+          }
+        })
+        .catch(() => undefined);
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated]);
+
+  const heroLead = articles[0]!;
+  const heroRail = articles.slice(1, 5);
+  const promoSecond = articles[1] ?? ARTICLES[1]!;
+  const promoThird = articles[2] ?? ARTICLES[2]!;
   const featuredList =
     activeCategory === "all"
-      ? ARTICLES.slice(0, 4)
-      : ARTICLES.filter((a) => a.categorySlug === activeCategory).slice(0, 4);
+      ? articles.slice(0, 4)
+      : articles.filter((a) => a.categorySlug === activeCategory).slice(0, 4);
 
   const toggleFollow = (id: string) => {
+    const nextFollowing = !followedCreators.includes(id);
     setFollowedCreators((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
+    if (isAuthenticated && !id.startsWith("cr-")) {
+      const op = nextFollowing
+        ? apiClient.reader.subscribeCreator(id)
+        : apiClient.reader.unsubscribeCreator(id);
+      void op.catch(() => undefined);
+    }
   };
 
   const scrollCarousel = (dir: -1 | 1) => {
@@ -150,7 +211,7 @@ export default function ReaderHomePage() {
             >
               All Sections
             </button>
-            {CATEGORIES.slice(0, 5).map((cat) => (
+            {categories.slice(0, 5).map((cat) => (
               <button
                 key={cat.id}
                 type="button"
@@ -222,25 +283,25 @@ export default function ReaderHomePage() {
         <div className="grid gap-5 lg:grid-cols-12">
           {/* Large Left Lead Feature */}
           <Link
-            href={`/articles/${ARTICLES[1]!.categorySlug}/${ARTICLES[1]!.slug}`}
+            href={`/articles/${promoSecond.categorySlug}/${promoSecond.slug}`}
             className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 shadow-xs hover:shadow-md lg:col-span-5"
           >
             <div
-              className={`aspect-[16/10] w-full rounded-xl bg-gradient-to-br ${ARTICLES[1]!.accentGradient} p-5 flex items-end`}
+              className={`aspect-[16/10] w-full rounded-xl bg-gradient-to-br ${promoSecond.accentGradient} p-5 flex items-end`}
             >
               <span className="rounded bg-white/15 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-xs">
-                {ARTICLES[1]!.categoryName}
+                {promoSecond.categoryName}
               </span>
             </div>
             <div className="mt-5 space-y-2.5">
               <h3 className="font-serif text-2xl font-semibold leading-snug text-[var(--text-primary)] group-hover:text-[var(--brand-primary)]">
-                {ARTICLES[1]!.title}
+                {promoSecond.title}
               </h3>
               <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-                {ARTICLES[1]!.subtitle}
+                {promoSecond.subtitle}
               </p>
               <p className="pt-1 text-xs font-medium text-[var(--text-muted)]">
-                {ARTICLES[1]!.authorName} · {ARTICLES[1]!.publishedAt}
+                {promoSecond.authorName} · {promoSecond.publishedAt}
               </p>
             </div>
           </Link>
@@ -266,24 +327,24 @@ export default function ReaderHomePage() {
             </div>
 
             <Link
-              href={`/articles/${ARTICLES[2]!.categorySlug}/${ARTICLES[2]!.slug}`}
+              href={`/articles/${promoThird.categorySlug}/${promoThird.slug}`}
               className="group flex flex-1 flex-col justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 hover:border-[var(--brand-primary)]/40"
             >
               <span className="text-[11px] font-bold tracking-wider text-[var(--brand-teal)] uppercase">
-                {ARTICLES[2]!.categoryName}
+                {promoThird.categoryName}
               </span>
               <h3 className="mt-2 text-lg font-bold leading-snug text-[var(--text-primary)] group-hover:text-[var(--brand-primary)]">
-                {ARTICLES[2]!.title}
+                {promoThird.title}
               </h3>
               <p className="mt-2 line-clamp-2 text-xs text-[var(--text-secondary)]">
-                {ARTICLES[2]!.excerpt}
+                {promoThird.excerpt}
               </p>
             </Link>
           </div>
 
           {/* Right 3 Compact Text Cards */}
           <div className="flex flex-col gap-3 lg:col-span-3">
-            {ARTICLES.slice(3, 6).map((item) => (
+            {articles.slice(3, 6).map((item) => (
               <Link
                 key={item.id}
                 href={`/articles/${item.categorySlug}/${item.slug}`}
@@ -341,7 +402,7 @@ export default function ReaderHomePage() {
           ref={carouselRef}
           className="flex gap-5 overflow-x-auto pb-2 snap-x snap-mandatory"
         >
-          {ARTICLES.map((item) => (
+          {articles.map((item) => (
             <Link
               key={`col-${item.id}`}
               href={`/articles/${item.categorySlug}/${item.slug}`}
@@ -385,7 +446,7 @@ export default function ReaderHomePage() {
           </div>
 
           <div className="divide-y divide-[var(--border-subtle)] rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-            {ARTICLES.map((article) => (
+            {articles.map((article) => (
               <div
                 key={`feed-${article.id}`}
                 className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center"

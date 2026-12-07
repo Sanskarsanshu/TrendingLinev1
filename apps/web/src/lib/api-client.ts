@@ -1,0 +1,848 @@
+import type {
+  AdPlacementSlot,
+  ApiErrorDetail,
+  ApiErrorResponse,
+  ApiSuccessResponse,
+  AuditorPermissionKey,
+  PaginationMeta,
+  UserRole,
+} from "@trendinglines/shared-types";
+
+export const API_BASE_URL = (
+  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1"
+).replace(/\/+$/, "");
+
+let inMemoryAccessToken: string | null = null;
+
+export function setAccessToken(token: string | null): void {
+  inMemoryAccessToken = token;
+}
+
+export function getAccessToken(): string | null {
+  return inMemoryAccessToken;
+}
+
+function readCsrfCookie(): string | null {
+  if (typeof document === "undefined") return null;
+  const match = document.cookie
+    .split("; ")
+    .find((row) => row.startsWith("tl_csrf="));
+  if (!match) return null;
+  return decodeURIComponent(match.split("=").slice(1).join("="));
+}
+
+export class ApiClientError extends Error {
+  constructor(
+    public readonly code: string,
+    message: string,
+    public readonly status: number,
+    public readonly details?: ApiErrorDetail[],
+  ) {
+    super(message);
+    this.name = "ApiClientError";
+  }
+}
+
+export interface RequestOptions extends Omit<RequestInit, "body"> {
+  body?: unknown;
+  skipAuthRefresh?: boolean;
+  includeCsrf?: boolean;
+}
+
+async function rawFetch<T>(
+  path: string,
+  options: RequestOptions = {},
+): Promise<{ data: T; meta?: PaginationMeta }> {
+  const url = `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
+  const headers = new Headers(options.headers);
+
+  if (options.body !== undefined && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  if (inMemoryAccessToken && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${inMemoryAccessToken}`);
+  }
+
+  if (options.includeCsrf) {
+    const csrf = readCsrfCookie();
+    if (csrf) {
+      headers.set("X-CSRF-Token", csrf);
+    }
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...options,
+      headers,
+      credentials: "include",
+      body:
+        options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    });
+  } catch (err) {
+    throw new ApiClientError(
+      "NETWORK_UNAVAILABLE",
+      err instanceof Error ? err.message : "Backend API is unreachable.",
+      0,
+    );
+  }
+
+  if (
+    response.status === 401 &&
+    !options.skipAuthRefresh &&
+    !path.startsWith("/auth/refresh") &&
+    !path.startsWith("/auth/login")
+  ) {
+    const refreshed = await tryRefreshToken();
+    if (refreshed) {
+      return rawFetch<T>(path, { ...options, skipAuthRefresh: true });
+    }
+  }
+
+  if (response.status === 204) {
+    return { data: null as T };
+  }
+
+  const text = await response.text();
+  let parsed: ApiSuccessResponse<T> | ApiErrorResponse | null = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text) as ApiSuccessResponse<T> | ApiErrorResponse;
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (!response.ok) {
+    const errPayload = parsed && "error" in parsed ? parsed.error : null;
+    throw new ApiClientError(
+      errPayload?.code ?? `HTTP_${response.status}`,
+      errPayload?.message ?? response.statusText ?? "Request failed.",
+      response.status,
+      errPayload?.details,
+    );
+  }
+
+  if (parsed && "success" in parsed && parsed.success) {
+    return { data: parsed.data, meta: parsed.meta };
+  }
+
+  return { data: parsed as T };
+}
+
+export async function tryRefreshToken(): Promise<boolean> {
+  try {
+    const csrf = readCsrfCookie();
+    const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        ...(csrf ? { "X-CSRF-Token": csrf } : {}),
+      },
+    });
+    if (!res.ok) {
+      inMemoryAccessToken = null;
+      return false;
+    }
+    const json = (await res.json()) as ApiSuccessResponse<{
+      accessToken: string;
+    }>;
+    if (json?.data?.accessToken) {
+      inMemoryAccessToken = json.data.accessToken;
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export interface AuthUserSummary {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  status?: string;
+  designation?: string | null;
+  bio?: string | null;
+  profileImageUrl?: string | null;
+  mfaEnabled?: boolean;
+  mustChangePassword?: boolean;
+}
+
+export interface AuthMeResponse {
+  user: AuthUserSummary;
+  permissions: AuditorPermissionKey[];
+  assignedCategories: Array<{ id: string; name: string; slug: string }>;
+}
+
+export interface LoginResponse {
+  accessToken?: string;
+  user?: AuthUserSummary;
+  requiresMfa?: boolean;
+  mustChangePassword?: boolean;
+}
+
+export interface PublicArticleItem {
+  id: string;
+  title: string;
+  slug: string;
+  subtitle: string | null;
+  excerpt: string | null;
+  contentJson: unknown;
+  readingTimeMinutes: number;
+  isBreaking: boolean;
+  isFeatured: boolean;
+  publishedAt: string | null;
+  author: {
+    id: string;
+    name: string;
+    designation: string | null;
+    bio: string | null;
+    profileImageUrl: string | null;
+    role: UserRole;
+  };
+  primaryCategory: {
+    id: string;
+    name: string;
+    slug: string;
+  };
+  tags?: Array<{ id: string; name: string; slug: string }>;
+  stats: {
+    views: number;
+    likes: number;
+    bookmarks: number;
+    comments: number;
+  };
+  viewerState?: {
+    likedByMe: boolean;
+    bookmarkedByMe: boolean;
+    followingAuthor: boolean;
+  };
+}
+
+export interface ActiveAdPlacement {
+  id: string;
+  title: string;
+  creativeUrl: string;
+  destinationUrl: string;
+  placement: AdPlacementSlot;
+  campaign: {
+    id: string;
+    name: string;
+    advertiser: {
+      name: string;
+      websiteUrl: string | null;
+    };
+  };
+}
+
+export const apiClient = {
+  auth: {
+    async login(payload: { email: string; password: string; mfaCode?: string }) {
+      const res = await rawFetch<LoginResponse>("/auth/login", {
+        method: "POST",
+        body: payload,
+        skipAuthRefresh: true,
+      });
+      if (res.data.accessToken) {
+        setAccessToken(res.data.accessToken);
+      }
+      return res.data;
+    },
+    async register(payload: { name: string; email: string; password: string }) {
+      const res = await rawFetch<{ user: AuthUserSummary; verificationQueued: boolean }>(
+        "/auth/register",
+        {
+          method: "POST",
+          body: payload,
+          skipAuthRefresh: true,
+        },
+      );
+      return res.data;
+    },
+    async me() {
+      const res = await rawFetch<AuthMeResponse>("/auth/me");
+      return res.data;
+    },
+    async logout() {
+      try {
+        await rawFetch<unknown>("/auth/logout", {
+          method: "POST",
+          includeCsrf: true,
+          skipAuthRefresh: true,
+        });
+      } finally {
+        setAccessToken(null);
+      }
+    },
+  },
+
+  articles: {
+    list: (params?: Record<string, string | number | undefined>) => {
+      const qs = new URLSearchParams();
+      if (params) {
+        for (const [k, v] of Object.entries(params)) {
+          if (v !== undefined && v !== "") qs.set(k, String(v));
+        }
+      }
+      const query = qs.toString();
+      return rawFetch<PublicArticleItem[]>(`/articles${query ? `?${query}` : ""}`, {
+        skipAuthRefresh: true,
+      });
+    },
+    trending: async (limit = 10) => {
+      const res = await rawFetch<PublicArticleItem[]>(
+        `/articles/trending?limit=${limit}`,
+        { skipAuthRefresh: true },
+      );
+      return res.data;
+    },
+    recommended: async (limit = 12) => {
+      const res = await rawFetch<PublicArticleItem[]>(
+        `/articles/recommended?limit=${limit}`,
+      );
+      return res.data;
+    },
+    getBySlug: async (slug: string) => {
+      const res = await rawFetch<PublicArticleItem>(
+        `/articles/${encodeURIComponent(slug)}`,
+      );
+      return res.data;
+    },
+    recordView: async (
+      id: string,
+      payload: { activeReadSecs?: number; progressPct?: number; completed?: boolean },
+    ) => {
+      const res = await rawFetch<{ recorded: boolean }>(`/articles/${id}/view`, {
+        method: "POST",
+        body: payload,
+        skipAuthRefresh: true,
+      });
+      return res.data;
+    },
+    toggleLike: async (id: string) => {
+      const res = await rawFetch<{ liked: boolean; likeCount: number }>(
+        `/articles/${id}/like`,
+        { method: "POST" },
+      );
+      return res.data;
+    },
+    toggleBookmark: async (id: string) => {
+      const res = await rawFetch<{ bookmarked: boolean }>(
+        `/articles/${id}/bookmark`,
+        { method: "POST" },
+      );
+      return res.data;
+    },
+  },
+
+  categories: {
+    list: async () => {
+      const res = await rawFetch<
+        Array<{
+          id: string;
+          name: string;
+          slug: string;
+          description: string | null;
+          _count?: { primaryArticles: number };
+        }>
+      >("/categories", { skipAuthRefresh: true });
+      return res.data;
+    },
+    getBySlug: async (slug: string, page = 1) => {
+      const res = await rawFetch<{
+        category: { id: string; name: string; slug: string; description: string | null };
+        articles: PublicArticleItem[];
+        meta: PaginationMeta;
+      }>(`/categories/${encodeURIComponent(slug)}?page=${page}`, {
+        skipAuthRefresh: true,
+      });
+      return res.data;
+    },
+  },
+
+  search: {
+    query: (q: string, category?: string, page = 1) => {
+      const qs = new URLSearchParams();
+      if (q) qs.set("q", q);
+      if (category) qs.set("category", category);
+      qs.set("page", String(page));
+      return rawFetch<PublicArticleItem[]>(`/search?${qs.toString()}`, {
+        skipAuthRefresh: true,
+      });
+    },
+  },
+
+  comments: {
+    listForArticle: (articleId: string, page = 1) =>
+      rawFetch<
+        Array<{
+          id: string;
+          content: string;
+          depth: number;
+          createdAt: string;
+          likeCount: number;
+          author: {
+            id: string;
+            name: string;
+            role: UserRole;
+            designation: string | null;
+          };
+          replies: Array<{
+            id: string;
+            content: string;
+            depth: number;
+            createdAt: string;
+            likeCount: number;
+            author: { id: string; name: string; role: UserRole };
+          }>;
+        }>
+      >(`/articles/${articleId}/comments?page=${page}`, {
+        skipAuthRefresh: true,
+      }),
+    create: async (articleId: string, content: string) => {
+      const res = await rawFetch<unknown>(`/articles/${articleId}/comments`, {
+        method: "POST",
+        body: { content },
+      });
+      return res.data;
+    },
+    reply: async (commentId: string, content: string) => {
+      const res = await rawFetch<unknown>(`/comments/${commentId}/replies`, {
+        method: "POST",
+        body: { content },
+      });
+      return res.data;
+    },
+    toggleLike: async (commentId: string) => {
+      const res = await rawFetch<{ liked: boolean; likeCount: number }>(
+        `/comments/${commentId}/like`,
+        { method: "POST" },
+      );
+      return res.data;
+    },
+  },
+
+  reader: {
+    getProfile: async () => (await rawFetch<AuthUserSummary>("/users/me/profile")).data,
+    updateProfile: async (payload: {
+      name?: string;
+      bio?: string | null;
+      profileImageUrl?: string | null;
+    }) =>
+      (
+        await rawFetch<AuthUserSummary>("/users/me/profile", {
+          method: "PATCH",
+          body: payload,
+        })
+      ).data,
+    getInterests: async () =>
+      (
+        await rawFetch<Array<{ categoryId: string; category: { id: string; name: string; slug: string } }>>(
+          "/users/me/interests",
+        )
+      ).data,
+    replaceInterests: async (categoryIds: string[]) =>
+      (
+        await rawFetch<unknown>("/users/me/interests", {
+          method: "PUT",
+          body: { categoryIds },
+        })
+      ).data,
+    getBookmarks: (page = 1) =>
+      rawFetch<
+        Array<{
+          articleId: string;
+          createdAt: string;
+          article: {
+            id: string;
+            title: string;
+            slug: string;
+            subtitle: string | null;
+            readingTimeMinutes: number;
+            primaryCategory: { id: string; name: string; slug: string };
+            author: { id: string; name: string };
+          };
+        }>
+      >(`/users/me/bookmarks?page=${page}`),
+    getSubscriptions: async () =>
+      (
+        await rawFetch<{
+          categories: Array<{ categoryId: string; category: { id: string; name: string; slug: string } }>;
+          creators: Array<{ creatorId: string; creator: { id: string; name: string; designation: string | null } }>;
+          preferences: Array<{ channel: string; notificationType: string; enabled: boolean; frequency: string }>;
+        }>("/users/me/subscriptions")
+      ).data,
+    subscribeCategory: async (categoryId: string) =>
+      (
+        await rawFetch<unknown>("/subscriptions/categories", {
+          method: "POST",
+          body: { categoryId },
+        })
+      ).data,
+    unsubscribeCategory: async (categoryId: string) =>
+      (
+        await rawFetch<unknown>(`/subscriptions/categories/${categoryId}`, {
+          method: "DELETE",
+        })
+      ).data,
+    subscribeCreator: async (creatorId: string) =>
+      (
+        await rawFetch<unknown>("/subscriptions/creators", {
+          method: "POST",
+          body: { creatorId },
+        })
+      ).data,
+    unsubscribeCreator: async (creatorId: string) =>
+      (
+        await rawFetch<unknown>(`/subscriptions/creators/${creatorId}`, {
+          method: "DELETE",
+        })
+      ).data,
+    listNotifications: async (page = 1) =>
+      (
+        await rawFetch<{
+          items: Array<{
+            id: string;
+            type: string;
+            title: string;
+            body: string;
+            readAt: string | null;
+            createdAt: string;
+          }>;
+          unreadCount: number;
+        }>(`/users/me/notifications?page=${page}`)
+      ).data,
+    markNotificationRead: async (id: string) =>
+      (
+        await rawFetch<unknown>(`/users/me/notifications/${id}/read`, {
+          method: "PATCH",
+        })
+      ).data,
+    updateNotificationPreference: async (payload: {
+      channel: "IN_APP" | "EMAIL";
+      notificationType: string;
+      enabled: boolean;
+      frequency: "INSTANT" | "DAILY_DIGEST" | "WEEKLY_DIGEST" | "NONE";
+    }) =>
+      (
+        await rawFetch<unknown>("/users/me/notification-preferences", {
+          method: "PATCH",
+          body: payload,
+        })
+      ).data,
+  },
+
+  auditor: {
+    getDashboard: async () =>
+      (
+        await rawFetch<{
+          counts: {
+            draft: number;
+            scheduled: number;
+            published: number;
+            totalViews: number;
+            openEscalations: number;
+            hiddenComments: number;
+          };
+          assignedCategoryIds: string[];
+          permissions: AuditorPermissionKey[];
+        }>("/auditor/dashboard")
+      ).data,
+    listArticles: (params?: { status?: string; search?: string; page?: number }) => {
+      const qs = new URLSearchParams();
+      if (params?.status) qs.set("status", params.status);
+      if (params?.search) qs.set("search", params.search);
+      if (params?.page) qs.set("page", String(params.page));
+      return rawFetch<
+        Array<{
+          id: string;
+          title: string;
+          slug: string;
+          status: string;
+          scheduledAt: string | null;
+          publishedAt: string | null;
+          updatedAt: string;
+          readingTimeMinutes: number;
+          primaryCategory: { id: string; name: string; slug: string };
+          _count: { views: number; likes: number; comments: number };
+        }>
+      >(`/auditor/articles?${qs.toString()}`);
+    },
+    createArticle: async (payload: {
+      title: string;
+      subtitle?: string | null;
+      excerpt?: string | null;
+      contentJson: unknown;
+      primaryCategoryId: string;
+      seoTitle?: string | null;
+      metaDescription?: string | null;
+    }) =>
+      (
+        await rawFetch<{ id: string; slug: string; status: string }>(
+          "/auditor/articles",
+          {
+            method: "POST",
+            body: payload,
+          },
+        )
+      ).data,
+    publishArticle: async (id: string) =>
+      (
+        await rawFetch<{ article: unknown; outboxEventId: string }>(
+          `/auditor/articles/${id}/publish`,
+          { method: "POST" },
+        )
+      ).data,
+    scheduleArticle: async (id: string, scheduledAt: string) =>
+      (
+        await rawFetch<unknown>(`/auditor/articles/${id}/schedule`, {
+          method: "POST",
+          body: { scheduledAt },
+        })
+      ).data,
+    listComments: (status?: string) =>
+      rawFetch<
+        Array<{
+          id: string;
+          content: string;
+          status: string;
+          createdAt: string;
+          user: { id: string; name: string; email: string; role: UserRole };
+          article: { id: string; title: string; slug: string };
+          _count: { reports: number; likes: number };
+        }>
+      >(`/auditor/comments${status ? `?status=${encodeURIComponent(status)}` : ""}`),
+    moderateComment: async (
+      id: string,
+      payload: { status: "VISIBLE" | "HIDDEN"; reason: string },
+    ) =>
+      (
+        await rawFetch<unknown>(`/auditor/comments/${id}/moderation`, {
+          method: "PATCH",
+          body: payload,
+        })
+      ).data,
+    replyToComment: async (id: string, content: string) =>
+      (
+        await rawFetch<unknown>(`/auditor/comments/${id}/reply`, {
+          method: "POST",
+          body: { content },
+        })
+      ).data,
+    createModerationCase: async (payload: {
+      reportedUserId: string;
+      articleId?: string;
+      commentId?: string;
+      reason: string;
+      severity: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+      description: string;
+      evidenceSummary?: string;
+    }) =>
+      (
+        await rawFetch<unknown>("/auditor/moderation-cases", {
+          method: "POST",
+          body: payload,
+        })
+      ).data,
+  },
+
+  admin: {
+    getDashboard: async (range = "30d") =>
+      (
+        await rawFetch<{
+          range: string;
+          kpis: {
+            readers: number;
+            auditors: number;
+            publishedArticles: number;
+            draftArticles: number;
+            recentViews: number;
+            openModerationCases: number;
+            queuedEmailJobs: number;
+          };
+        }>(`/admin/dashboard?range=${encodeURIComponent(range)}`)
+      ).data,
+    listAuditors: async () =>
+      (
+        await rawFetch<
+          Array<{
+            id: string;
+            name: string;
+            email: string;
+            designation: string | null;
+            status: string;
+            lastLoginAt: string | null;
+            auditorPermissions: Array<{ permission: AuditorPermissionKey }>;
+            auditorCategoryAssignments: Array<{
+              category: { id: string; name: string; slug: string };
+            }>;
+          }>
+        >("/admin/auditors")
+      ).data,
+    createAuditor: async (payload: {
+      name: string;
+      email: string;
+      designation?: string;
+      categoryIds: string[];
+      permissions: AuditorPermissionKey[];
+    }) =>
+      (
+        await rawFetch<{ auditor: AuthUserSummary; inviteQueued: boolean }>(
+          "/admin/auditors",
+          { method: "POST", body: payload },
+        )
+      ).data,
+    suspendAuditor: async (id: string) =>
+      (
+        await rawFetch<{ suspended: boolean }>(`/admin/auditors/${id}/suspend`, {
+          method: "POST",
+        })
+      ).data,
+    listReaders: (q?: string, page = 1) =>
+      rawFetch<
+        Array<{
+          id: string;
+          name: string;
+          email: string;
+          status: string;
+          emailVerifiedAt: string | null;
+          createdAt: string;
+        }>
+      >(`/admin/users?page=${page}${q ? `&q=${encodeURIComponent(q)}` : ""}`),
+    updateReaderStatus: async (
+      id: string,
+      payload: { status: "ACTIVE" | "SUSPENDED"; reason: string },
+    ) =>
+      (
+        await rawFetch<unknown>(`/admin/users/${id}/status`, {
+          method: "PATCH",
+          body: payload,
+        })
+      ).data,
+    banReader: async (id: string, reason: string) =>
+      (
+        await rawFetch<unknown>(`/admin/users/${id}/ban`, {
+          method: "POST",
+          body: { reason },
+        })
+      ).data,
+    restoreReader: async (id: string) =>
+      (
+        await rawFetch<unknown>(`/admin/users/${id}/restore`, {
+          method: "POST",
+        })
+      ).data,
+    listModerationCases: (status?: string) =>
+      rawFetch<
+        Array<{
+          id: string;
+          reason: string;
+          description: string;
+          severity: string;
+          status: string;
+          resolution: string | null;
+          createdAt: string;
+          reporter: { id: string; name: string };
+          reportedUser: { id: string; name: string; email: string; status: string };
+          evidence: Array<{ id: string; summary: string }>;
+        }>
+      >(`/admin/moderation-cases${status ? `?status=${encodeURIComponent(status)}` : ""}`),
+    resolveModerationCase: async (
+      id: string,
+      payload: {
+        status: "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "RESOLVED";
+        resolution?: string;
+        notes?: string;
+      },
+    ) =>
+      (
+        await rawFetch<unknown>(`/admin/moderation-cases/${id}`, {
+          method: "PATCH",
+          body: payload,
+        })
+      ).data,
+    listAdvertisements: async () =>
+      (
+        await rawFetch<
+          Array<{
+            id: string;
+            title: string;
+            creativeUrl: string;
+            destinationUrl: string;
+            placement: AdPlacementSlot;
+            priority: number;
+            isActive: boolean;
+            campaign: {
+              id: string;
+              name: string;
+              startsAt: string;
+              endsAt: string;
+              advertiser: { id: string; name: string };
+            };
+            _count: { events: number };
+          }>
+        >("/admin/advertisements")
+      ).data,
+    createAdvertisement: async (payload: {
+      advertiserName: string;
+      campaignName: string;
+      startsAt: string;
+      endsAt: string;
+      title: string;
+      creativeUrl: string;
+      destinationUrl: string;
+      placement: AdPlacementSlot;
+      priority: number;
+      isActive: boolean;
+    }) =>
+      (
+        await rawFetch<unknown>("/admin/advertisements", {
+          method: "POST",
+          body: payload,
+        })
+      ).data,
+    updateAdvertisement: async (
+      id: string,
+      payload: { isActive?: boolean; priority?: number },
+    ) =>
+      (
+        await rawFetch<unknown>(`/admin/advertisements/${id}`, {
+          method: "PATCH",
+          body: payload,
+        })
+      ).data,
+    listAuditLogs: (page = 1) =>
+      rawFetch<
+        Array<{
+          id: string;
+          action: string;
+          entityType: string;
+          entityId: string | null;
+          metadata: unknown;
+          createdAt: string;
+          actor: { id: string; name: string; role: UserRole } | null;
+        }>
+      >(`/admin/audit-logs?page=${page}`),
+  },
+
+  ads: {
+    getPlacement: async (slot: AdPlacementSlot) => {
+      const res = await rawFetch<ActiveAdPlacement | null>(
+        `/ads/placements/${slot}`,
+        { skipAuthRefresh: true },
+      );
+      return res.data;
+    },
+    recordEvent: async (id: string, eventType: "IMPRESSION" | "CLICK") => {
+      await rawFetch<{ recorded: boolean }>(`/ads/${id}/events`, {
+        method: "POST",
+        body: { eventType },
+        skipAuthRefresh: true,
+      });
+    },
+  },
+};

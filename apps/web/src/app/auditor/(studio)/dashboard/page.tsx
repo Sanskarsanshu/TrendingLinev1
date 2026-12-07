@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { useAuth } from "@/components/shared/AuthProvider";
+import { apiClient } from "@/lib/api-client";
 import { AUDITOR_KANBAN_ITEMS, type AuditorKanbanCard } from "@/lib/mock-data";
 
 const COLUMNS: {
@@ -28,9 +30,61 @@ const COLUMNS: {
 ];
 
 export default function AuditorDashboardPage() {
+  const { isAuthenticated } = useAuth();
   const [cards, setCards] = React.useState<AuditorKanbanCard[]>(
     AUDITOR_KANBAN_ITEMS,
   );
+  const [counts, setCounts] = React.useState({
+    totalArticles: 38,
+    published: 31,
+    totalViews: 86300,
+    openEscalations: 1,
+    hiddenComments: 12,
+  });
+
+  React.useEffect(() => {
+    if (!isAuthenticated) return;
+    apiClient.auditor
+      .getDashboard()
+      .then((dash) => {
+        setCounts({
+          totalArticles:
+            dash.counts.draft + dash.counts.scheduled + dash.counts.published,
+          published: dash.counts.published,
+          totalViews: dash.counts.totalViews,
+          openEscalations: dash.counts.openEscalations,
+          hiddenComments: dash.counts.hiddenComments,
+        });
+      })
+      .catch(() => undefined);
+
+    apiClient.auditor
+      .listArticles({ page: 1 })
+      .then((res) => {
+        if (res.data.length > 0) {
+          setCards(
+            res.data.map((a) => ({
+              id: a.id,
+              title: a.title,
+              category: a.primaryCategory.name,
+              status:
+                a.status === "DRAFT" ||
+                a.status === "IN_REVIEW" ||
+                a.status === "SCHEDULED" ||
+                a.status === "PUBLISHED"
+                  ? a.status
+                  : "DRAFT",
+              scheduledLabel: a.scheduledAt
+                ? new Date(a.scheduledAt).toLocaleString()
+                : undefined,
+              updatedAgo: new Date(a.updatedAt).toLocaleDateString(),
+              wordCount: (a.readingTimeMinutes || 1) * 220,
+            })),
+          );
+        }
+      })
+      .catch(() => undefined);
+  }, [isAuthenticated]);
 
   const advanceCard = (id: string) => {
     const order: AuditorKanbanCard["status"][] = [
@@ -39,20 +93,44 @@ export default function AuditorDashboardPage() {
       "SCHEDULED",
       "PUBLISHED",
     ];
+    const target = cards.find((c) => c.id === id);
+    const nextIdx = target ? (order.indexOf(target.status) + 1) % order.length : 0;
+    const nextStatus = order[nextIdx]!;
+
     setCards((prev) =>
-      prev.map((c) => {
-        if (c.id !== id) return c;
-        const nextIdx = (order.indexOf(c.status) + 1) % order.length;
-        return { ...c, status: order[nextIdx]! };
-      }),
+      prev.map((c) => (c.id === id ? { ...c, status: nextStatus } : c)),
     );
+
+    if (isAuthenticated && nextStatus === "PUBLISHED" && !id.startsWith("kb-")) {
+      void apiClient.auditor.publishArticle(id).catch(() => undefined);
+    }
   };
 
   const kpis = [
-    { label: "Scoped Articles", value: "38", sub: "Technology & Science", icon: FileEdit },
-    { label: "Published Live", value: "31", sub: "+4 this week", icon: CheckCircle2 },
-    { label: "Scoped Views (30d)", value: "86.3k", sub: "Avg 8m read time", icon: Eye },
-    { label: "Comments / Escalations", value: "12 / 1", sub: "2 awaiting review", icon: MessageSquareWarning },
+    {
+      label: "Scoped Articles",
+      value: String(counts.totalArticles),
+      sub: "Assigned categories",
+      icon: FileEdit,
+    },
+    {
+      label: "Published Live",
+      value: String(counts.published),
+      sub: "Live stories",
+      icon: CheckCircle2,
+    },
+    {
+      label: "Scoped Views (30d)",
+      value: counts.totalViews.toLocaleString(),
+      sub: "Across your articles",
+      icon: Eye,
+    },
+    {
+      label: "Hidden / Escalations",
+      value: `${counts.hiddenComments} / ${counts.openEscalations}`,
+      sub: "Moderation queue",
+      icon: MessageSquareWarning,
+    },
   ];
 
   return (

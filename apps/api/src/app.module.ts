@@ -1,17 +1,34 @@
 import { Module } from "@nestjs/common";
 import { APP_GUARD } from "@nestjs/core";
 import { AdminModule } from "./admin/admin.module";
+import { AdsModule } from "./ads/ads.module";
 import { AuditModule } from "./audit/audit.module";
+import { AuditorModule } from "./auditor/auditor.module";
 import { AuthModule } from "./auth/auth.module";
+import { CommentsModule } from "./comments/comments.module";
 import { JwtAuthGuard } from "./common/guards/jwt-auth.guard";
 import { MfaGuard } from "./common/guards/mfa.guard";
 import { PermissionsGuard } from "./common/guards/permissions.guard";
 import { RolesGuard } from "./common/guards/roles.guard";
+import { ContentModule } from "./content/content.module";
 import { HealthController } from "./health/health.controller";
+import { NotificationsModule } from "./notifications/notifications.module";
 import { PrismaModule } from "./prisma/prisma.module";
+import { ReaderModule } from "./reader/reader.module";
 
 @Module({
-  imports: [PrismaModule, AuditModule, AuthModule, AdminModule],
+  imports: [
+    PrismaModule,
+    AuditModule,
+    AuthModule,
+    AdminModule,
+    ContentModule,
+    CommentsModule,
+    NotificationsModule,
+    ReaderModule,
+    AuditorModule,
+    AdsModule,
+  ],
   controllers: [HealthController],
   providers: [
     { provide: APP_GUARD, useClass: JwtAuthGuard },

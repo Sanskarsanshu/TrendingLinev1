@@ -4,13 +4,62 @@ import * as React from "react";
 import Link from "next/link";
 import { Search } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
-import { ARTICLES, CATEGORIES } from "@/lib/mock-data";
+import { apiClient } from "@/lib/api-client";
+import { mapPublicArticleToFixture } from "@/lib/article-adapter";
+import { ARTICLES, CATEGORIES, type ArticleFixture } from "@/lib/mock-data";
 
 export default function SearchPage() {
   const [query, setQuery] = React.useState("");
   const [category, setCategory] = React.useState("all");
+  const [categories, setCategories] = React.useState(CATEGORIES);
+  const [liveResults, setLiveResults] = React.useState<ArticleFixture[] | null>(
+    null,
+  );
+
+  React.useEffect(() => {
+    apiClient.categories
+      .list()
+      .then((cats) => {
+        if (cats.length > 0) {
+          setCategories(
+            cats.map((c) => ({
+              id: c.id,
+              name: c.name,
+              slug: c.slug,
+              description: c.description ?? "",
+              articleCount: c._count?.primaryArticles ?? 0,
+              subscriberCount: 0,
+              color: "#132e57",
+            })),
+          );
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  React.useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => {
+      apiClient.search
+        .query(query, category === "all" ? undefined : category)
+        .then((res) => {
+          if (active) {
+            setLiveResults(res.data.map(mapPublicArticleToFixture));
+          }
+        })
+        .catch(() => {
+          if (active) setLiveResults(null);
+        });
+    }, 200);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [query, category]);
 
   const results = React.useMemo(() => {
+    if (liveResults !== null) return liveResults;
     const q = query.trim().toLowerCase();
     return ARTICLES.filter((a) => {
       const catMatch = category === "all" || a.categorySlug === category;
@@ -23,7 +72,7 @@ export default function SearchPage() {
         a.tags.some((t) => t.toLowerCase().includes(q))
       );
     });
-  }, [query, category]);
+  }, [liveResults, query, category]);
 
   return (
     <div className="mx-auto max-w-5xl space-y-8 px-4 py-10 sm:px-6">
@@ -66,7 +115,7 @@ export default function SearchPage() {
           className="h-11 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-sm font-medium text-[var(--text-primary)]"
         >
           <option value="all">All Categories</option>
-          {CATEGORIES.map((c) => (
+          {categories.map((c) => (
             <option key={c.id} value={c.slug}>
               {c.name}
             </option>

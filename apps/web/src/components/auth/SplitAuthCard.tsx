@@ -3,10 +3,12 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { KeyRound, ShieldCheck, UserCheck } from "lucide-react";
+import { AlertCircle, KeyRound, ShieldCheck, UserCheck } from "lucide-react";
+import { useAuth } from "@/components/shared/AuthProvider";
 import { BrandLogo } from "@/components/shared/BrandLogo";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
+import { API_BASE_URL, ApiClientError } from "@/lib/api-client";
 
 interface SplitAuthCardProps {
   portal: "reader" | "auditor" | "admin";
@@ -62,23 +64,73 @@ const PORTAL_META = {
 
 export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
   const router = useRouter();
+  const { login, register, logout } = useAuth();
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [mfaCode, setMfaCode] = React.useState("");
+  const [requiresMfa, setRequiresMfa] = React.useState(portal === "admin");
   const [submitting, setSubmitting] = React.useState(false);
+  const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = React.useState<string | null>(null);
 
   const meta = PORTAL_META[portal];
   const isRegister = portal === "reader" && mode === "register";
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
-    // Milestone 3 UI navigation preview — wired to /api/v1/auth/* in Milestone 4
-    setTimeout(() => {
-      setSubmitting(false);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
+    try {
+      if (isRegister) {
+        await register({ name, email, password });
+        setSuccessMsg(
+          "Account created. Please check your inbox to verify your email before signing in.",
+        );
+        return;
+      }
+
+      const res = await login({
+        email,
+        password,
+        ...(mfaCode.trim() ? { mfaCode: mfaCode.trim() } : {}),
+      });
+
+      if (res.requiresMfa) {
+        setRequiresMfa(true);
+        setErrorMsg("Enter the 6-digit authenticator code to complete sign in.");
+        return;
+      }
+
+      if (res.user) {
+        if (portal === "admin" && res.user.role !== "SUPER_ADMIN") {
+          await logout();
+          setErrorMsg("This portal is restricted to the Super Admin account.");
+          return;
+        }
+        if (
+          portal === "auditor" &&
+          res.user.role !== "AUDITOR" &&
+          res.user.role !== "SUPER_ADMIN"
+        ) {
+          await logout();
+          setErrorMsg("Your account does not have Auditor Studio access.");
+          return;
+        }
+      }
+
       router.push(meta.targetHref);
-    }, 250);
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setErrorMsg(err.message);
+      } else {
+        setErrorMsg("Authentication failed. Please try again.");
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -162,15 +214,12 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
 
           {portal === "reader" && (
             <>
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full"
-                onClick={() => router.push("/account")}
-              >
-                <GoogleIcon />
-                Continue with Google
-              </Button>
+              <a href={`${API_BASE_URL}/auth/google`} className="block w-full">
+                <Button type="button" variant="outline" className="w-full">
+                  <GoogleIcon />
+                  Continue with Google
+                </Button>
+              </a>
 
               <div className="flex items-center gap-3">
                 <span className="h-px flex-1 bg-[var(--border-subtle)]" />
@@ -180,6 +229,25 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
                 <span className="h-px flex-1 bg-[var(--border-subtle)]" />
               </div>
             </>
+          )}
+
+          {errorMsg && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2.5 text-xs text-red-800 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {successMsg && (
+            <div
+              role="status"
+              className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200"
+            >
+              {successMsg}
+            </div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -256,7 +324,7 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
               />
             </div>
 
-            {portal === "admin" && (
+            {(portal === "admin" || requiresMfa) && (
               <div className="space-y-1.5">
                 <label
                   htmlFor="auth-mfa"

@@ -3,7 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, Search, UserRound, X } from "lucide-react";
+import { LogOut, Menu, Search, UserRound, X } from "lucide-react";
+import { useAuth } from "@/components/shared/AuthProvider";
 import { BrandLogo } from "@/components/shared/BrandLogo";
 import { ThemeToggle } from "@/components/shared/ThemeToggle";
 import { BREAKING_TICKER_ITEMS, CATEGORIES } from "@/lib/mock-data";
@@ -11,6 +12,7 @@ import { cn } from "@/lib/utils";
 
 export function ReaderHeader() {
   const pathname = usePathname();
+  const { user, isAuthenticated, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = React.useState(false);
 
   return (
@@ -73,15 +75,26 @@ export function ReaderHeader() {
               className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/15 px-3 text-xs font-semibold text-slate-100 hover:bg-white/10 transition-colors"
             >
               <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
-              Account
+              {isAuthenticated && user ? user.name.split(" ")[0] : "Account"}
             </Link>
 
-            <Link
-              href="/login"
-              className="hidden sm:inline-flex h-9 items-center rounded-lg bg-[var(--brand-crimson)] px-4 text-xs font-semibold text-white shadow-sm hover:opacity-90 transition-opacity"
-            >
-              Subscribe / Sign In
-            </Link>
+            {isAuthenticated ? (
+              <button
+                type="button"
+                onClick={() => void logout()}
+                className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-lg bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/20 transition-colors"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                Sign Out
+              </button>
+            ) : (
+              <Link
+                href="/login"
+                className="hidden sm:inline-flex h-9 items-center rounded-lg bg-[var(--brand-crimson)] px-4 text-xs font-semibold text-white shadow-sm hover:opacity-90 transition-opacity"
+              >
+                Subscribe / Sign In
+              </Link>
+            )}
 
             <button
               type="button"

@@ -8,6 +8,7 @@ out/
 dist/
 build/
 .turbo/
+*.tsbuildinfo
 
 # Environment & Secrets (keep .env.example committed)
 .env

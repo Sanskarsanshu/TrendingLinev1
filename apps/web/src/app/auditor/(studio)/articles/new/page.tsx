@@ -16,9 +16,12 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { useAuth } from "@/components/shared/AuthProvider";
+import { apiClient, ApiClientError } from "@/lib/api-client";
 import { CATEGORIES } from "@/lib/mock-data";
 
 export default function AuditorArticleComposerPage() {
+  const { assignedCategories, isAuthenticated } = useAuth();
   const [title, setTitle] = React.useState(
     "Zero-Trust API Gateways for Multi-Portal Newsrooms",
   );
@@ -38,6 +41,21 @@ export default function AuditorArticleComposerPage() {
     "standard",
   );
   const [savedNotice, setSavedNotice] = React.useState<string | null>(null);
+  const [submitting, setSubmitting] = React.useState(false);
+
+  const selectableCategories =
+    assignedCategories.length > 0
+      ? assignedCategories
+      : CATEGORIES.filter((c) => ["technology", "science"].includes(c.slug));
+
+  React.useEffect(() => {
+    if (
+      assignedCategories.length > 0 &&
+      !assignedCategories.some((c) => c.slug === category)
+    ) {
+      setCategory(assignedCategories[0]!.slug);
+    }
+  }, [assignedCategories, category]);
 
   const computedSlug = title
     .toLowerCase()
@@ -47,7 +65,73 @@ export default function AuditorArticleComposerPage() {
 
   const triggerAction = (msg: string) => {
     setSavedNotice(msg);
-    setTimeout(() => setSavedNotice(null), 2600);
+    setTimeout(() => setSavedNotice(null), 3200);
+  };
+
+  const buildContentJson = () => ({
+    type: "doc",
+    content: body
+      .split(/\n\n+/)
+      .filter((p) => p.trim())
+      .map((para) => ({
+        type: "paragraph",
+        content: [{ type: "text", text: para.trim() }],
+      })),
+  });
+
+  const handleSaveOrPublish = async (mode: "draft" | "publish") => {
+    if (!isAuthenticated) {
+      triggerAction(
+        mode === "draft"
+          ? "Preview Draft saved locally (sign in as Auditor to persist)"
+          : scheduleAt
+            ? "Preview scheduled locally"
+            : "Preview published locally",
+      );
+      return;
+    }
+
+    const chosenCat = selectableCategories.find((c) => c.slug === category);
+    if (!chosenCat) {
+      triggerAction("No assigned category selected");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const created = await apiClient.auditor.createArticle({
+        title,
+        subtitle,
+        excerpt: metaDesc,
+        contentJson: buildContentJson(),
+        primaryCategoryId: chosenCat.id,
+        seoTitle: seoTitle || undefined,
+        metaDescription: metaDesc || undefined,
+      });
+
+      if (mode === "publish") {
+        if (scheduleAt) {
+          await apiClient.auditor.scheduleArticle(
+            created.id,
+            new Date(scheduleAt).toISOString(),
+          );
+          triggerAction(`Scheduled (${created.slug})`);
+        } else {
+          await apiClient.auditor.publishArticle(created.id);
+          triggerAction("Published & Outbox notifications queued");
+        }
+      } else {
+        triggerAction(`Draft saved + Revision #1 recorded (${created.slug})`);
+      }
+    } catch (err) {
+      triggerAction(
+        err instanceof ApiClientError
+          ? err.message
+          : "Failed to save article.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -233,14 +317,15 @@ export default function AuditorArticleComposerPage() {
               <Button
                 variant="outline"
                 iconLeft={<Save />}
-                onClick={() => triggerAction("Draft saved + Revision #1 recorded")}
+                loading={submitting}
+                onClick={() => void handleSaveOrPublish("draft")}
               >
                 Save Draft
               </Button>
               <Button
                 variant="outline"
                 iconLeft={<Eye />}
-                onClick={() => triggerAction("Private preview opened")}
+                onClick={() => triggerAction("Private preview ready")}
               >
                 Preview
               </Button>
@@ -249,13 +334,8 @@ export default function AuditorArticleComposerPage() {
               variant="teal"
               className="w-full"
               iconLeft={<Send />}
-              onClick={() =>
-                triggerAction(
-                  scheduleAt
-                    ? "Article scheduled for BullMQ worker"
-                    : "Published & subscriber notifications queued",
-                )
-              }
+              loading={submitting}
+              onClick={() => void handleSaveOrPublish("publish")}
             >
               {scheduleAt ? "Schedule Article" : "Publish Now"}
             </Button>
@@ -271,9 +351,7 @@ export default function AuditorArticleComposerPage() {
               onChange={(e) => setCategory(e.target.value)}
               className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-sm"
             >
-              {CATEGORIES.filter((c) =>
-                ["technology", "science"].includes(c.slug),
-              ).map((c) => (
+              {selectableCategories.map((c) => (
                 <option key={c.id} value={c.slug}>
                   {c.name} (Assigned)
                 </option>

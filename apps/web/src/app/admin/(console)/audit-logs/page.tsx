@@ -2,13 +2,45 @@
 
 import * as React from "react";
 import { ScrollText } from "lucide-react";
+import { useAuth } from "@/components/shared/AuthProvider";
 import { Badge } from "@/components/ui/Badge";
-import { AUDIT_LOGS } from "@/lib/mock-data";
+import { apiClient } from "@/lib/api-client";
+import { AUDIT_LOGS, type AuditLogFixture } from "@/lib/mock-data";
 
 export default function AdminAuditLogsPage() {
+  const { isAuthenticated } = useAuth();
   const [roleFilter, setRoleFilter] = React.useState("ALL");
+  const [allLogs, setAllLogs] = React.useState(AUDIT_LOGS);
 
-  const logs = AUDIT_LOGS.filter(
+  React.useEffect(() => {
+    if (!isAuthenticated) return;
+    apiClient.admin
+      .listAuditLogs()
+      .then((res) => {
+        if (res.data.length > 0) {
+          setAllLogs(
+            res.data.map((log) => {
+              const mappedRole: AuditLogFixture["role"] =
+                log.actor?.role === "SUPER_ADMIN" || log.actor?.role === "AUDITOR"
+                  ? log.actor.role
+                  : "SYSTEM";
+              return {
+                id: log.id,
+                createdAt: new Date(log.createdAt).toLocaleString(),
+                actor: log.actor?.name ?? "System Worker",
+                role: mappedRole,
+                action: log.action,
+                entity: `${log.entityType}${log.entityId ? `:${log.entityId}` : ""}`,
+                ipHash: "sha256:redacted",
+              };
+            }),
+          );
+        }
+      })
+      .catch(() => undefined);
+  }, [isAuthenticated]);
+
+  const logs = allLogs.filter(
     (l) => roleFilter === "ALL" || l.role === roleFilter,
   );
 

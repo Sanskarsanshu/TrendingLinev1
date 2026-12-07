@@ -13,12 +13,16 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { useAuth } from "@/components/shared/AuthProvider";
+import { apiClient } from "@/lib/api-client";
 import { ARTICLES, CATEGORIES, CREATORS } from "@/lib/mock-data";
 
 type Tab = "interests" | "subscriptions" | "bookmarks" | "notifications" | "security";
 
 export default function ReaderAccountPage() {
+  const { user, isAuthenticated, logout } = useAuth();
   const [tab, setTab] = React.useState<Tab>("interests");
+  const [categories, setCategories] = React.useState(CATEGORIES);
   const [selectedInterests, setSelectedInterests] = React.useState<string[]>([
     "technology",
     "business",
@@ -30,12 +34,159 @@ export default function ReaderAccountPage() {
   const [frequency, setFrequency] = React.useState<"INSTANT" | "DAILY_DIGEST" | "WEEKLY_DIGEST">(
     "INSTANT",
   );
+  const [bookmarks, setBookmarks] = React.useState(
+    ARTICLES.slice(0, 4).map((a) => ({
+      id: a.id,
+      title: a.title,
+      slug: a.slug,
+      categorySlug: a.categorySlug,
+      categoryName: a.categoryName,
+      authorName: a.authorName,
+      publishedAt: a.publishedAt,
+    })),
+  );
+  const [notifications, setNotifications] = React.useState([
+    {
+      id: "n-1",
+      title: "Tech by Sanskar replied to your comment",
+      body: "\"Most mid-sized teams start with vLLM for rapid deployment...\" · 19 mins ago",
+      readAt: null as string | null,
+    },
+    {
+      id: "n-2",
+      title: "New article in Technology: The Future of Edge AI Inference",
+      body: "Single deduplicated notification (Technology + Tech by Sanskar) · Today",
+      readAt: null as string | null,
+    },
+  ]);
 
-  const toggleItem = (list: string[], setList: React.Dispatch<React.SetStateAction<string[]>>, id: string) => {
+  React.useEffect(() => {
+    apiClient.categories
+      .list()
+      .then((cats) => {
+        if (cats.length > 0) {
+          setCategories(
+            cats.map((c) => ({
+              id: c.id,
+              name: c.name,
+              slug: c.slug,
+              description: c.description ?? "",
+              articleCount: c._count?.primaryArticles ?? 0,
+              subscriberCount: 0,
+              color: "#132e57",
+            })),
+          );
+        }
+      })
+      .catch(() => undefined);
+
+    if (!isAuthenticated) return;
+
+    apiClient.reader
+      .getInterests()
+      .then((items) => setSelectedInterests(items.map((i) => i.category.slug)))
+      .catch(() => undefined);
+
+    apiClient.reader
+      .getSubscriptions()
+      .then((subs) => {
+        setEmailCats(subs.categories.map((c) => c.category.slug));
+        setFollowedCreators(subs.creators.map((c) => c.creatorId));
+        const emailPref = subs.preferences.find(
+          (p) => p.channel === "EMAIL" && p.notificationType === "ARTICLE_PUBLISHED",
+        );
+        if (
+          emailPref &&
+          (emailPref.frequency === "INSTANT" ||
+            emailPref.frequency === "DAILY_DIGEST" ||
+            emailPref.frequency === "WEEKLY_DIGEST")
+        ) {
+          setFrequency(emailPref.frequency);
+        }
+      })
+      .catch(() => undefined);
+
+    apiClient.reader
+      .getBookmarks()
+      .then((res) => {
+        if (res.data.length > 0) {
+          setBookmarks(
+            res.data.map((b) => ({
+              id: b.article.id,
+              title: b.article.title,
+              slug: b.article.slug,
+              categorySlug: b.article.primaryCategory.slug,
+              categoryName: b.article.primaryCategory.name,
+              authorName: b.article.author.name,
+              publishedAt: "Saved article",
+            })),
+          );
+        }
+      })
+      .catch(() => undefined);
+
+    apiClient.reader
+      .listNotifications()
+      .then((res) => {
+        if (res.items.length > 0) {
+          setNotifications(
+            res.items.map((n) => ({
+              id: n.id,
+              title: n.title,
+              body: n.body,
+              readAt: n.readAt,
+            })),
+          );
+        }
+      })
+      .catch(() => undefined);
+  }, [isAuthenticated]);
+
+  const toggleItem = (
+    list: string[],
+    setList: React.Dispatch<React.SetStateAction<string[]>>,
+    id: string,
+  ) => {
     setList((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
   };
+
+  const handleToggleInterest = async (catId: string, catSlug: string) => {
+    const nextSlugs = selectedInterests.includes(catSlug)
+      ? selectedInterests.filter((s) => s !== catSlug)
+      : [...selectedInterests, catSlug];
+    setSelectedInterests(nextSlugs);
+    if (!isAuthenticated) return;
+    const categoryIds = categories
+      .filter((c) => nextSlugs.includes(c.slug))
+      .map((c) => c.id);
+    await apiClient.reader.replaceInterests(categoryIds).catch(() => undefined);
+  };
+
+  const handleFrequencyChange = async (
+    nextFreq: "INSTANT" | "DAILY_DIGEST" | "WEEKLY_DIGEST",
+  ) => {
+    setFrequency(nextFreq);
+    if (!isAuthenticated) return;
+    await apiClient.reader
+      .updateNotificationPreference({
+        channel: "EMAIL",
+        notificationType: "ARTICLE_PUBLISHED",
+        enabled: true,
+        frequency: nextFreq,
+      })
+      .catch(() => undefined);
+  };
+
+  const displayName = user?.name ?? "Rahul Sharma";
+  const displayEmail = user?.email ?? "rahul.sharma@example.com";
+  const initials = displayName
+    .split(" ")
+    .map((p) => p[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-10 sm:px-6">
@@ -43,17 +194,19 @@ export default function ReaderAccountPage() {
       <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:flex-row sm:items-center">
         <div className="flex items-center gap-4">
           <span className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-[#132e57] to-[#175a67] text-lg font-bold text-white">
-            RS
+            {initials}
           </span>
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-xl font-bold text-[var(--text-primary)]">
-                Rahul Sharma
+                {displayName}
               </h1>
-              <Badge tone="success">Verified Reader</Badge>
+              <Badge tone="success">
+                {isAuthenticated ? "Signed In" : "Preview Reader"}
+              </Badge>
             </div>
             <p className="text-xs text-[var(--text-secondary)]">
-              rahul.sharma@example.com · Google OAuth + Password Linked
+              {displayEmail} · Personalized Feed &amp; Notifications
             </p>
           </div>
         </div>
@@ -107,15 +260,13 @@ export default function ReaderAccountPage() {
             </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {CATEGORIES.map((cat) => {
+            {categories.map((cat) => {
               const selected = selectedInterests.includes(cat.slug);
               return (
                 <button
                   key={cat.id}
                   type="button"
-                  onClick={() =>
-                    toggleItem(selectedInterests, setSelectedInterests, cat.slug)
-                  }
+                  onClick={() => void handleToggleInterest(cat.id, cat.slug)}
                   className={`flex items-start justify-between gap-3 rounded-xl border p-4 text-left transition-all ${
                     selected
                       ? "border-[var(--brand-primary)] bg-[var(--brand-primary)]/5"
@@ -228,7 +379,7 @@ export default function ReaderAccountPage() {
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => setFrequency(opt.id)}
+                  onClick={() => void handleFrequencyChange(opt.id)}
                   className={`w-full rounded-xl border p-4 text-left ${
                     frequency === opt.id
                       ? "border-[var(--brand-primary)] bg-[var(--brand-primary)]/5"
@@ -254,7 +405,7 @@ export default function ReaderAccountPage() {
             Saved Articles
           </h2>
           <div className="grid gap-4 md:grid-cols-2">
-            {ARTICLES.slice(0, 4).map((a) => (
+            {bookmarks.map((a) => (
               <Link
                 key={a.id}
                 href={`/articles/${a.categorySlug}/${a.slug}`}
@@ -278,22 +429,41 @@ export default function ReaderAccountPage() {
           <h2 className="text-lg font-bold text-[var(--text-primary)]">
             In-App Notifications
           </h2>
-          <div className="rounded-xl border border-[var(--border-subtle)] p-4">
-            <p className="text-sm font-semibold text-[var(--text-primary)]">
-              Tech by Sanskar replied to your comment
-            </p>
-            <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              &ldquo;Most mid-sized teams start with vLLM for rapid deployment...&rdquo; · 19 mins ago
-            </p>
-          </div>
-          <div className="rounded-xl border border-[var(--border-subtle)] p-4">
-            <p className="text-sm font-semibold text-[var(--text-primary)]">
-              New article in Technology: The Future of Edge AI Inference
-            </p>
-            <p className="mt-1 text-xs text-[var(--text-secondary)]">
-              Single deduplicated notification (Technology + Tech by Sanskar) · Today
-            </p>
-          </div>
+          {notifications.map((n) => (
+            <div
+              key={n.id}
+              className="flex items-start justify-between gap-3 rounded-xl border border-[var(--border-subtle)] p-4"
+            >
+              <div>
+                <p className="text-sm font-semibold text-[var(--text-primary)]">
+                  {n.title}
+                </p>
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                  {n.body}
+                </p>
+              </div>
+              {isAuthenticated && !n.readAt && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setNotifications((prev) =>
+                      prev.map((row) =>
+                        row.id === n.id
+                          ? { ...row, readAt: new Date().toISOString() }
+                          : row,
+                      ),
+                    );
+                    void apiClient.reader
+                      .markNotificationRead(n.id)
+                      .catch(() => undefined);
+                  }}
+                >
+                  Mark Read
+                </Button>
+              )}
+            </div>
+          ))}
         </section>
       )}
 
@@ -309,6 +479,11 @@ export default function ReaderAccountPage() {
             Sessions use short-lived access JWTs and rotating HttpOnly refresh tokens. You can revoke active devices or initiate DPDPA-compliant account anonymization here.
           </p>
           <div className="flex flex-wrap gap-3">
+            {isAuthenticated && (
+              <Button variant="outline" onClick={() => void logout()}>
+                Sign Out Current Session
+              </Button>
+            )}
             <Button variant="outline">Revoke Other Sessions</Button>
             <Button variant="destructive">Request Account Deletion</Button>
           </div>

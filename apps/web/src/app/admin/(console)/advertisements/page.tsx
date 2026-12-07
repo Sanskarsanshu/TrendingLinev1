@@ -2,22 +2,57 @@
 
 import * as React from "react";
 import { Megaphone } from "lucide-react";
+import { useAuth } from "@/components/shared/AuthProvider";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { apiClient } from "@/lib/api-client";
 import { AD_CAMPAIGNS, type AdCampaignFixture } from "@/lib/mock-data";
 
 export default function AdminAdvertisementsPage() {
+  const { isAuthenticated } = useAuth();
   const [campaigns, setCampaigns] =
     React.useState<AdCampaignFixture[]>(AD_CAMPAIGNS);
 
+  React.useEffect(() => {
+    if (!isAuthenticated) return;
+    apiClient.admin
+      .listAdvertisements()
+      .then((ads) => {
+        if (ads.length > 0) {
+          setCampaigns(
+            ads.map((ad) => ({
+              id: ad.id,
+              title: ad.title,
+              advertiser: ad.campaign.advertiser.name,
+              placement: ad.placement,
+              startsAt: new Date(ad.campaign.startsAt).toLocaleDateString(),
+              endsAt: new Date(ad.campaign.endsAt).toLocaleDateString(),
+              impressions: ad._count.events,
+              clicks: 0,
+              priority: ad.priority,
+              status: ad.isActive ? "ACTIVE" : "PAUSED",
+            })),
+          );
+        }
+      })
+      .catch(() => undefined);
+  }, [isAuthenticated]);
+
   const toggleStatus = (id: string) => {
+    const target = campaigns.find((c) => c.id === id);
+    const nextActive = target ? target.status !== "ACTIVE" : true;
     setCampaigns((prev) =>
       prev.map((c) =>
         c.id === id
-          ? { ...c, status: c.status === "ACTIVE" ? "PAUSED" : "ACTIVE" }
+          ? { ...c, status: nextActive ? "ACTIVE" : "PAUSED" }
           : c,
       ),
     );
+    if (isAuthenticated && !id.startsWith("ad-")) {
+      void apiClient.admin
+        .updateAdvertisement(id, { isActive: nextActive })
+        .catch(() => undefined);
+    }
   };
 
   return (

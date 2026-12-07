@@ -2,14 +2,40 @@
 
 import * as React from "react";
 import { Search } from "lucide-react";
+import { useAuth } from "@/components/shared/AuthProvider";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { apiClient } from "@/lib/api-client";
 import { READER_ACCOUNTS, type ReaderAccountFixture } from "@/lib/mock-data";
 
 export default function AdminReadersPage() {
+  const { isAuthenticated } = useAuth();
   const [readers, setReaders] =
     React.useState<ReaderAccountFixture[]>(READER_ACCOUNTS);
   const [search, setSearch] = React.useState("");
+
+  React.useEffect(() => {
+    if (!isAuthenticated) return;
+    apiClient.admin
+      .listReaders(search || undefined)
+      .then((res) => {
+        if (res.data.length > 0) {
+          setReaders(
+            res.data.map((r) => ({
+              id: r.id,
+              name: r.name,
+              email: r.email,
+              provider: "EMAIL" as const,
+              status: r.status as ReaderAccountFixture["status"],
+              subscriptionsCount: 0,
+              reportsCount: 0,
+              joinedAt: new Date(r.createdAt).toLocaleDateString(),
+            })),
+          );
+        }
+      })
+      .catch(() => undefined);
+  }, [isAuthenticated, search]);
 
   const filtered = readers.filter(
     (r) =>
@@ -22,6 +48,21 @@ export default function AdminReadersPage() {
     setReaders((prev) =>
       prev.map((r) => (r.id === id ? { ...r, status } : r)),
     );
+    if (!isAuthenticated || id.startsWith("rdr-")) return;
+    if (status === "BANNED") {
+      void apiClient.admin
+        .banReader(id, "Banned by Super Admin from Console")
+        .catch(() => undefined);
+    } else if (status === "SUSPENDED") {
+      void apiClient.admin
+        .updateReaderStatus(id, {
+          status: "SUSPENDED",
+          reason: "Suspended by Super Admin from Console",
+        })
+        .catch(() => undefined);
+    } else if (status === "ACTIVE") {
+      void apiClient.admin.restoreReader(id).catch(() => undefined);
+    }
   };
 
   return (

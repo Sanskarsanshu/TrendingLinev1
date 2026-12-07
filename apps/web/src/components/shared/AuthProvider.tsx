@@ -1,0 +1,138 @@
+"use client";
+
+import * as React from "react";
+import type { AuditorPermissionKey } from "@trendinglines/shared-types";
+import {
+  apiClient,
+  setAccessToken,
+  tryRefreshToken,
+  type AuthUserSummary,
+  type LoginResponse,
+} from "@/lib/api-client";
+
+interface AuthContextValue {
+  user: AuthUserSummary | null;
+  permissions: AuditorPermissionKey[];
+  assignedCategories: Array<{ id: string; name: string; slug: string }>;
+  isAuthenticated: boolean;
+  isLoading: boolean;
+  login: (payload: {
+    email: string;
+    password: string;
+    mfaCode?: string;
+  }) => Promise<LoginResponse>;
+  register: (payload: {
+    name: string;
+    email: string;
+    password: string;
+  }) => Promise<{ user: AuthUserSummary; verificationQueued: boolean }>;
+  logout: () => Promise<void>;
+  refreshSession: () => Promise<void>;
+}
+
+const AuthContext = React.createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = React.useState<AuthUserSummary | null>(null);
+  const [permissions, setPermissions] = React.useState<AuditorPermissionKey[]>([]);
+  const [assignedCategories, setAssignedCategories] = React.useState<
+    Array<{ id: string; name: string; slug: string }>
+  >([]);
+  const [isLoading, setIsLoading] = React.useState(true);
+
+  const loadMe = React.useCallback(async () => {
+    try {
+      const me = await apiClient.auth.me();
+      setUser(me.user);
+      setPermissions(me.permissions);
+      setAssignedCategories(me.assignedCategories);
+    } catch {
+      setUser(null);
+      setPermissions([]);
+      setAssignedCategories([]);
+    }
+  }, []);
+
+  const refreshSession = React.useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const ok = await tryRefreshToken();
+      if (ok) {
+        await loadMe();
+      } else {
+        setUser(null);
+        setPermissions([]);
+        setAssignedCategories([]);
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }, [loadMe]);
+
+  React.useEffect(() => {
+    void refreshSession();
+  }, [refreshSession]);
+
+  const login = React.useCallback(
+    async (payload: { email: string; password: string; mfaCode?: string }) => {
+      const res = await apiClient.auth.login(payload);
+      if (res.accessToken && !res.requiresMfa) {
+        await loadMe();
+      }
+      return res;
+    },
+    [loadMe],
+  );
+
+  const register = React.useCallback(
+    async (payload: { name: string; email: string; password: string }) => {
+      return apiClient.auth.register(payload);
+    },
+    [],
+  );
+
+  const logout = React.useCallback(async () => {
+    try {
+      await apiClient.auth.logout();
+    } finally {
+      setAccessToken(null);
+      setUser(null);
+      setPermissions([]);
+      setAssignedCategories([]);
+    }
+  }, []);
+
+  const value = React.useMemo<AuthContextValue>(
+    () => ({
+      user,
+      permissions,
+      assignedCategories,
+      isAuthenticated: Boolean(user),
+      isLoading,
+      login,
+      register,
+      logout,
+      refreshSession,
+    }),
+    [
+      user,
+      permissions,
+      assignedCategories,
+      isLoading,
+      login,
+      register,
+      logout,
+      refreshSession,
+    ],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = React.useContext(AuthContext);
+  if (!ctx) {
+    throw new Error("useAuth must be used inside <AuthProvider>");
+  }
+  return ctx;
+}

@@ -8,7 +8,8 @@
     "start": "node dist/main.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "bootstrap:admin": "tsx src/scripts/bootstrap-super-admin.ts"
+    "bootstrap:admin": "tsx src/scripts/bootstrap-super-admin.ts",
+    "seed": "tsx src/scripts/seed.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.0",

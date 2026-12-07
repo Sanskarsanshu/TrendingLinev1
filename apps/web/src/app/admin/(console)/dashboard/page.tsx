@@ -14,7 +14,9 @@ import {
   UserCheck,
   Users,
 } from "lucide-react";
+import { useAuth } from "@/components/shared/AuthProvider";
 import { Badge } from "@/components/ui/Badge";
+import { apiClient } from "@/lib/api-client";
 import {
   ARTICLES,
   CATEGORIES,
@@ -24,16 +26,68 @@ import {
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export default function AdminDashboardPage() {
+  const { isAuthenticated } = useAuth();
   const [range, setRange] = React.useState<"today" | "7d" | "30d" | "90d">("30d");
+  const [kpis, setKpis] = React.useState<{
+    readers: number;
+    auditors: number;
+    publishedArticles: number;
+    recentViews: number;
+    openModerationCases: number;
+    queuedEmailJobs: number;
+  } | null>(null);
+
+  React.useEffect(() => {
+    if (!isAuthenticated) return;
+    apiClient.admin
+      .getDashboard(range)
+      .then((res) => setKpis(res.kpis))
+      .catch(() => undefined);
+  }, [isAuthenticated, range]);
 
   const stats = [
-    { label: "Total Readers", value: "48,320", delta: "+14.2%", icon: Users },
-    { label: "Active Readers", value: "17,180", delta: "+8.5%", icon: Activity },
-    { label: "Published Articles", value: "193", delta: "+12", icon: FileText },
-    { label: "Total Views", value: "614.9k", delta: "+18.6%", icon: Eye },
-    { label: "Active Auditors", value: "3", delta: "Scoped", icon: UserCheck },
-    { label: "Open Escalations", value: "2", delta: "1 High", icon: ShieldAlert },
-    { label: "Email Delivery Rate", value: "99.4%", delta: "Resend", icon: MailCheck },
+    {
+      label: "Total Readers",
+      value: kpis ? kpis.readers.toLocaleString() : "48,320",
+      delta: "+14.2%",
+      icon: Users,
+    },
+    {
+      label: "Active Readers",
+      value: kpis ? kpis.readers.toLocaleString() : "17,180",
+      delta: "+8.5%",
+      icon: Activity,
+    },
+    {
+      label: "Published Articles",
+      value: kpis ? kpis.publishedArticles.toLocaleString() : "193",
+      delta: range,
+      icon: FileText,
+    },
+    {
+      label: "Total Views",
+      value: kpis ? kpis.recentViews.toLocaleString() : "614.9k",
+      delta: range,
+      icon: Eye,
+    },
+    {
+      label: "Active Auditors",
+      value: kpis ? String(kpis.auditors) : "3",
+      delta: "Scoped",
+      icon: UserCheck,
+    },
+    {
+      label: "Open Escalations",
+      value: kpis ? String(kpis.openModerationCases) : "2",
+      delta: "Moderation",
+      icon: ShieldAlert,
+    },
+    {
+      label: "Email Queue / Delivery",
+      value: kpis ? `${kpis.queuedEmailJobs} queued` : "99.4%",
+      delta: "Resend",
+      icon: MailCheck,
+    },
     { label: "Active Ad Campaigns", value: "3", delta: "1.8% CTR", icon: Megaphone },
   ];
 

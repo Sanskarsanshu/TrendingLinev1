@@ -14,6 +14,7 @@ import type {
 import type { Request } from "express";
 import jwt from "jsonwebtoken";
 import {
+  IS_OPTIONAL_AUTH_KEY,
   IS_PUBLIC_KEY,
   type AuthenticatedPrincipal,
 } from "../decorators/auth.decorators";
@@ -38,11 +39,17 @@ export class JwtAuthGuard implements CanActivate {
     ]);
     if (isPublic) return true;
 
+    const isOptionalAuth = this.reflector.getAllAndOverride<boolean>(
+      IS_OPTIONAL_AUTH_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+
     const req = context.switchToHttp().getRequest<
       Request & { user?: AuthenticatedPrincipal }
     >();
     const authHeader = req.headers.authorization;
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
+      if (isOptionalAuth) return true;
       throw new UnauthorizedException({
         code: "MISSING_BEARER_TOKEN",
         message: "Authentication token is required.",
@@ -60,6 +67,7 @@ export class JwtAuthGuard implements CanActivate {
         audience: env.JWT_AUDIENCE,
       }) as ExtendedAccessClaims;
     } catch {
+      if (isOptionalAuth) return true;
       throw new UnauthorizedException({
         code: "INVALID_ACCESS_TOKEN",
         message: "Invalid or expired access token.",
@@ -67,6 +75,7 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     if (!payload.sub || !payload.sessionId) {
+      if (isOptionalAuth) return true;
       throw new UnauthorizedException({
         code: "MALFORMED_ACCESS_TOKEN",
         message: "Malformed access token claims.",
@@ -91,6 +100,7 @@ export class JwtAuthGuard implements CanActivate {
       session.expiresAt <= new Date() ||
       session.userId !== payload.sub
     ) {
+      if (isOptionalAuth) return true;
       throw new UnauthorizedException({
         code: "SESSION_REVOKED",
         message: "Session is expired or revoked.",
@@ -98,6 +108,7 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     if (session.user.status !== "ACTIVE" || session.user.deletedAt !== null) {
+      if (isOptionalAuth) return true;
       throw new UnauthorizedException({
         code: "ACCOUNT_INACTIVE",
         message: "Account is suspended, banned, or inactive.",
