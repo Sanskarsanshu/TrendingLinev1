@@ -47,6 +47,11 @@ export const MfaVerifySchema = z.object({
 });
 export type MfaVerifyDto = z.infer<typeof MfaVerifySchema>;
 
+export const ToggleEmailOtpMfaSchema = z.object({
+  enabled: z.boolean(),
+});
+export type ToggleEmailOtpMfaDto = z.infer<typeof ToggleEmailOtpMfaSchema>;
+
 export const AcceptAuditorInviteSchema = z.object({
   token: z.string().min(16),
   password: z.string().min(12).max(128),

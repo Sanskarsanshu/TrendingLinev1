@@ -6,13 +6,25 @@ import {
 } from "@trendinglines/shared-types";
 import { z } from "zod";
 
-export const CreateAuditorSchema = z.object({
-  name: z.string().trim().min(2).max(150),
-  email: z.string().trim().email().max(255),
-  designation: z.string().trim().max(120).optional(),
-  categoryIds: z.array(z.string().uuid()).min(1),
-  permissions: z.array(z.enum(AUDITOR_PERMISSIONS)).min(1),
-});
+export const CreateAuditorSchema = z
+  .object({
+    name: z.string().trim().min(2).max(150),
+    email: z.string().trim().email().max(255),
+    designation: z.string().trim().max(120).optional(),
+    password: z
+      .string()
+      .min(12, "Password must be at least 12 characters")
+      .max(128)
+      .optional(),
+    confirmPassword: z.string().optional(),
+    requirePasswordChange: z.boolean().optional().default(false),
+    categoryIds: z.array(z.string().uuid()).min(1),
+    permissions: z.array(z.enum(AUDITOR_PERMISSIONS)).min(1),
+  })
+  .refine(
+    (d) => !d.password || !d.confirmPassword || d.password === d.confirmPassword,
+    { message: "Passwords do not match.", path: ["confirmPassword"] },
+  );
 export type CreateAuditorDto = z.infer<typeof CreateAuditorSchema>;
 
 export const UpdateAuditorPermissionsSchema = z.object({

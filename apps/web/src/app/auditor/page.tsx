@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { MeridianStaffPortal } from "@/components/portal/MeridianStaffPortal";
 
 export const metadata: Metadata = {
-  title: "Auditor & Admin Onboarding",
+  title: "Auditor & Admin Portal Gateway",
   description:
-    "Unified staff onboarding portal with Auditor Sign Up and Admin Sign Up.",
+    "Unified staff portal linking to Auditor Login and Super Admin Login.",
 };
 
 export default function AuditorLandingPage() {

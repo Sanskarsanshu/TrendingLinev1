@@ -182,6 +182,9 @@ export interface LoginResponse {
   accessToken?: string;
   user?: AuthUserSummary;
   requiresMfa?: boolean;
+  mfaChannel?: "EMAIL_OTP" | "TOTP";
+  maskedEmail?: string;
+  message?: string;
   mustChangePassword?: boolean;
 }
 
@@ -345,6 +348,16 @@ export const apiClient = {
       if (res.data.accessToken) {
         setAccessToken(res.data.accessToken);
       }
+      return res.data;
+    },
+    async toggleEmailOtpMfa(enabled: boolean) {
+      const res = await rawFetch<{ mfaEnabled: boolean; channel: "EMAIL_OTP" }>(
+        "/auth/mfa/email-otp",
+        {
+          method: "POST",
+          body: { enabled },
+        },
+      );
       return res.data;
     },
     async me() {
@@ -824,13 +837,30 @@ export const apiClient = {
       name: string;
       email: string;
       designation?: string;
+      password?: string;
+      confirmPassword?: string;
+      requirePasswordChange?: boolean;
       categoryIds: string[];
       permissions: AuditorPermissionKey[];
     }) =>
       (
-        await rawFetch<{ auditor: AuthUserSummary; inviteQueued: boolean }>(
-          "/admin/auditors",
-          { method: "POST", body: payload },
+        await rawFetch<{
+          auditor: AuthUserSummary;
+          inviteQueued: boolean;
+          credentialsReady?: boolean;
+        }>("/admin/auditors", { method: "POST", body: payload })
+      ).data,
+    updateAuditorPermissions: async (
+      id: string,
+      payload: {
+        categoryIds?: string[];
+        permissions: AuditorPermissionKey[];
+      },
+    ) =>
+      (
+        await rawFetch<{ updated: boolean }>(
+          `/admin/auditors/${id}/permissions`,
+          { method: "PATCH", body: payload },
         )
       ).data,
     suspendAuditor: async (id: string) =>

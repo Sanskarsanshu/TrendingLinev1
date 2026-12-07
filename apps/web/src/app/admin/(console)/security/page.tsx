@@ -1,15 +1,20 @@
 "use client";
 
 import * as React from "react";
-import { Check, Copy, ShieldCheck } from "lucide-react";
+import { Check, Copy, Mail, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/components/shared/AuthProvider";
 import { BlockButton } from "@/components/ui/app-dashboard-shell-utils/app-block-kit";
 import { useAdminConsole } from "@/components/admin/AdminConsoleContext";
 import { apiClient, ApiClientError } from "@/lib/api-client";
 
 export default function AdminSecurityMfaPage() {
-  const { user, refreshSession } = useAuth();
+  const { user, isAuthenticated, refreshSession } = useAuth();
   const { notify } = useAdminConsole();
+
+  const [emailMfaEnabled, setEmailMfaEnabled] = React.useState(
+    Boolean(user?.mfaEnabled),
+  );
+  const [togglingEmailMfa, setTogglingEmailMfa] = React.useState(false);
 
   const [setupData, setSetupData] = React.useState<{
     otpauthUri: string;
@@ -21,6 +26,47 @@ export default function AdminSecurityMfaPage() {
   const [verifying, setVerifying] = React.useState(false);
   const [copiedSecret, setCopiedSecret] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (user?.mfaEnabled !== undefined) {
+      setEmailMfaEnabled(Boolean(user.mfaEnabled));
+    }
+  }, [user?.mfaEnabled]);
+
+  const handleToggleEmailMfa = async () => {
+    const next = !emailMfaEnabled;
+    if (!isAuthenticated) {
+      setEmailMfaEnabled(next);
+      notify(
+        next
+          ? "Email OTP MFA enabled (preview mode)"
+          : "Email OTP MFA disabled — password-only login active (preview mode)",
+      );
+      return;
+    }
+
+    setTogglingEmailMfa(true);
+    setErrorMsg(null);
+    try {
+      const res = await apiClient.auth.toggleEmailOtpMfa(next);
+      setEmailMfaEnabled(res.mfaEnabled);
+      await refreshSession();
+      notify(
+        res.mfaEnabled
+          ? "Email OTP MFA enabled for Super Admin login"
+          : "Email OTP MFA disabled — login uses email and password only",
+      );
+    } catch (err) {
+      const msg =
+        err instanceof ApiClientError
+          ? err.message
+          : "Failed to update Email OTP MFA setting.";
+      setErrorMsg(msg);
+      notify(msg);
+    } finally {
+      setTogglingEmailMfa(false);
+    }
+  };
 
   const handleInitialize = async () => {
     setLoadingSetup(true);
@@ -78,18 +124,18 @@ export default function AdminSecurityMfaPage() {
             MFA &amp; Security
           </h1>
           <p className="mt-2 text-[13px] text-[color:var(--bjork-text-muted)]">
-            RFC 6238 6-digit TOTP authenticator enrollment encrypted at rest
-            with AES-256-GCM.
+            Super Admin signs in with email and password; enable Email OTP MFA
+            below to require a 6-digit emailed verification OTP on every login.
           </p>
         </div>
 
         <span
           className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium"
           style={{
-            background: user?.mfaEnabled
+            background: emailMfaEnabled
               ? "var(--blk-success-soft)"
               : "var(--blk-warning-soft)",
-            color: user?.mfaEnabled
+            color: emailMfaEnabled
               ? "var(--blk-success)"
               : "var(--blk-warning)",
           }}
@@ -98,12 +144,12 @@ export default function AdminSecurityMfaPage() {
             aria-hidden="true"
             className="size-1.5 rounded-full"
             style={{
-              background: user?.mfaEnabled
+              background: emailMfaEnabled
                 ? "var(--blk-success)"
                 : "var(--blk-warning)",
             }}
           />
-          {user?.mfaEnabled ? "MFA Enabled" : "Enrollment Recommended"}
+          {emailMfaEnabled ? "MFA Enabled (Email OTP)" : "MFA Off (Password Only)"}
         </span>
       </div>
 
@@ -116,20 +162,48 @@ export default function AdminSecurityMfaPage() {
         </div>
       )}
 
+      {/* Email Login OTP MFA Card */}
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-[16px] border border-[color:var(--bjork-border)] bg-[var(--bjork-surface)] p-5 shadow-[var(--bjork-shadow-surface)]">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex items-center gap-2">
+            <Mail
+              className="size-4 text-[color:var(--blk-accent-ink)]"
+              aria-hidden="true"
+            />
+            <h2 className="text-[14px] font-semibold">
+              Email Login OTP Verification
+            </h2>
+          </div>
+          <p className="text-[12.5px] leading-relaxed text-[color:var(--bjork-text-muted)]">
+            {emailMfaEnabled
+              ? `ON: After verifying email & password at /admin/login, a 6-digit single-use OTP is sent to ${user?.email ?? "your Admin email"}.`
+              : "OFF: Super Admin signs in at /admin/login with email and password only (no OTP step)."}
+          </p>
+        </div>
+
+        <BlockButton
+          variant={emailMfaEnabled ? "destructive" : "primary"}
+          loading={togglingEmailMfa}
+          onClick={() => void handleToggleEmailMfa()}
+        >
+          {emailMfaEnabled ? "Disable Email OTP MFA" : "Enable Email OTP MFA"}
+        </BlockButton>
+      </section>
+
       <div className="grid gap-4 @5xl/main:grid-cols-2">
         <section className="space-y-5 rounded-[16px] border border-[color:var(--bjork-border)] bg-[var(--bjork-surface)] p-5 shadow-[var(--bjork-shadow-surface)]">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-[14px] font-semibold">
-                1. Generate Authenticator Secret
+                1. Optional Authenticator App (TOTP)
               </h2>
               <p className="mt-1 text-[12px] text-[color:var(--bjork-text-muted)]">
-                Generates a new TOTP secret and rotates single-use offline
-                recovery codes.
+                Generates an authenticator app secret and rotates single-use
+                offline recovery codes.
               </p>
             </div>
             <BlockButton
-              variant="primary"
+              variant="secondary"
               loading={loadingSetup}
               onClick={() => void handleInitialize()}
             >
@@ -210,8 +284,8 @@ export default function AdminSecurityMfaPage() {
             </div>
 
             <p className="text-[12.5px] leading-relaxed text-[color:var(--bjork-text-muted)]">
-              Enter the live 6-digit code generated by your authenticator app to
-              activate mandatory TOTP enforcement on future Super Admin logins.
+              Enter the live 6-digit code from your authenticator app to confirm
+              TOTP backup codes alongside Email OTP.
             </p>
 
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -231,7 +305,7 @@ export default function AdminSecurityMfaPage() {
                 variant="primary"
                 loading={verifying}
               >
-                Verify &amp; Activate MFA
+                Verify &amp; Activate TOTP
               </BlockButton>
             </div>
           </div>
@@ -239,8 +313,7 @@ export default function AdminSecurityMfaPage() {
           <div className="rounded-[12px] border border-[color:var(--bjork-border)] bg-[var(--bjork-panel)] p-3.5 text-[12px] text-[color:var(--bjork-text-muted)]">
             Single Super Admin Policy: Database constraint permits exactly one
             privileged <code className="font-mono">SUPER_ADMIN</code> row. All
-            MFA verifications are appended to the immutable security audit
-            ledger.
+            MFA toggles and logins are appended to the immutable audit ledger.
           </div>
         </form>
       </div>

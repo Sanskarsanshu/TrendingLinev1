@@ -31,6 +31,7 @@ import {
   MfaVerifySchema,
   RegisterSchema,
   ResetPasswordSchema,
+  ToggleEmailOtpMfaSchema,
   VerifyEmailSchema,
   type AcceptAuditorInviteDto,
   type ChangePasswordDto,
@@ -39,6 +40,7 @@ import {
   type MfaVerifyDto,
   type RegisterDto,
   type ResetPasswordDto,
+  type ToggleEmailOtpMfaDto,
   type VerifyEmailDto,
 } from "./auth.dto";
 import { AuthService, REFRESH_COOKIE_NAME } from "./auth.service";
@@ -81,6 +83,9 @@ export class AuthController {
       ip: req.ip,
       userAgent: req.headers["user-agent"],
     });
+    if (!("accessToken" in result)) {
+      return result;
+    }
     this.setAuthCookies(res, result.refreshToken, result.csrfToken, result.refreshExpiresAt);
     return {
       accessToken: result.accessToken,
@@ -197,6 +202,19 @@ export class AuthController {
     @Req() req: Request,
   ) {
     return this.authService.verifyAndEnableMfa(user.id, user.sessionId, dto, {
+      ip: req.ip,
+    });
+  }
+
+  @Post("mfa/email-otp")
+  @HttpCode(HttpStatus.OK)
+  toggleEmailOtpMfa(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Body(new ZodValidationPipe(ToggleEmailOtpMfaSchema))
+    dto: ToggleEmailOtpMfaDto,
+    @Req() req: Request,
+  ) {
+    return this.authService.toggleEmailOtpMfa(user.id, dto.enabled, {
       ip: req.ip,
     });
   }

@@ -197,4 +197,137 @@ describe("Auth Security & Single Super Admin Bootstrap", () => {
     expect(second.reason).toBe("ACTIVE_SUPER_ADMIN_ALREADY_EXISTS");
     expect(createUser).toHaveBeenCalledTimes(1);
   });
+
+  it("allows Admin login with email + password only when MFA is disabled", async () => {
+    const hash = await passwordService.hashPassword("AdminPassword123!");
+    const prismaMock = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "adm-1",
+          name: "Sanskriti",
+          email: "sanskriti81029@gmail.com",
+          passwordHash: hash,
+          role: "SUPER_ADMIN",
+          status: "ACTIVE",
+          deletedAt: null,
+          mfaEnabled: false,
+          mustChangePassword: false,
+          mfaMethods: [],
+        }),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      loginAttempt: { create: vi.fn().mockResolvedValue({}) },
+      $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          session: {
+            create: vi.fn().mockResolvedValue({ id: "sess-adm-1" }),
+          },
+          refreshToken: { create: vi.fn().mockResolvedValue({}) },
+        }),
+      ),
+    } as unknown as PrismaService;
+
+    const auth = new AuthService(
+      prismaMock,
+      passwordService,
+      totpService,
+      { record: vi.fn() } as unknown as AuditService,
+    );
+
+    const out = await auth.login(
+      { email: "sanskriti81029@gmail.com", password: "AdminPassword123!" },
+      { ip: "127.0.0.1" },
+    );
+
+    expect("accessToken" in out).toBe(true);
+    if ("accessToken" in out) {
+      expect(out.user.role).toBe("SUPER_ADMIN");
+      expect(out.user.mfaEnabled).toBe(false);
+    }
+  });
+
+  it("dispatches Email OTP on login when MFA is enabled and verifies it cleanly", async () => {
+    const hash = await passwordService.hashPassword("AdminPassword123!");
+    const issuedTokens = new Map<string, string>();
+    const emailJobCreate = vi.fn().mockResolvedValue({});
+
+    const prismaMock = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "adm-1",
+          name: "Sanskriti",
+          email: "sanskriti81029@gmail.com",
+          passwordHash: hash,
+          role: "SUPER_ADMIN",
+          status: "ACTIVE",
+          deletedAt: null,
+          mfaEnabled: true,
+          mustChangePassword: false,
+          mfaMethods: [],
+        }),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      mfaMethod: { findFirst: vi.fn().mockResolvedValue(null) },
+      mfaRecoveryCode: { findFirst: vi.fn().mockResolvedValue(null) },
+      loginAttempt: { create: vi.fn().mockResolvedValue({}) },
+      passwordResetToken: {
+        findFirst: vi.fn().mockImplementation(async ({ where }) => {
+          const id = issuedTokens.get(where.tokenHash);
+          return id ? { id } : null;
+        }),
+        update: vi.fn().mockResolvedValue({}),
+      },
+      $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          passwordResetToken: {
+            updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+            create: vi.fn().mockImplementation(async ({ data }) => {
+              issuedTokens.set(data.tokenHash, data.id);
+              return data;
+            }),
+          },
+          emailJob: { create: emailJobCreate },
+          session: {
+            create: vi.fn().mockResolvedValue({ id: "sess-adm-mfa" }),
+          },
+          refreshToken: { create: vi.fn().mockResolvedValue({}) },
+        }),
+      ),
+    } as unknown as PrismaService;
+
+    const auth = new AuthService(
+      prismaMock,
+      passwordService,
+      totpService,
+      { record: vi.fn() } as unknown as AuditService,
+    );
+
+    const step1 = await auth.login(
+      { email: "sanskriti81029@gmail.com", password: "AdminPassword123!" },
+      { ip: "127.0.0.1" },
+    );
+
+    expect("requiresMfa" in step1).toBe(true);
+    if ("requiresMfa" in step1) {
+      expect(step1.mfaChannel).toBe("EMAIL_OTP");
+      expect(step1.devOtp).toMatch(/^\d{6}$/);
+      expect(emailJobCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            templateKey: "ADMIN_LOGIN_EMAIL_OTP",
+          }),
+        }),
+      );
+
+      const step2 = await auth.login(
+        {
+          email: "sanskriti81029@gmail.com",
+          password: "AdminPassword123!",
+          mfaCode: step1.devOtp,
+        },
+        { ip: "127.0.0.1" },
+      );
+      expect("accessToken" in step2).toBe(true);
+    }
+  });
 });

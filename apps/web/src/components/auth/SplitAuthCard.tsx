@@ -3,12 +3,19 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, KeyRound, ShieldCheck, UserCheck } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  KeyRound,
+  Mail,
+  ShieldCheck,
+  UserCheck,
+} from "lucide-react";
 import { useAuth } from "@/components/shared/AuthProvider";
 import { BrandLogo } from "@/components/shared/BrandLogo";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
-import { API_BASE_URL, ApiClientError } from "@/lib/api-client";
+import { API_BASE_URL, ApiClientError, apiClient } from "@/lib/api-client";
 
 interface SplitAuthCardProps {
   portal: "reader" | "auditor" | "admin";
@@ -50,14 +57,14 @@ const PORTAL_META = {
     badge: "Auditor Editorial Studio",
     headline: "Write, verify, and publish within your editorial scope.",
     subcopy:
-      "Invite-only access provisioned by the Super Admin. Public registration is disabled.",
+      "Access is provisioned directly by the Super Admin with assigned categories and granular editorial permissions.",
     targetHref: "/auditor/dashboard",
   },
   admin: {
     badge: "Single Super Admin Console",
     headline: "Central platform governance, moderation, and analytics.",
     subcopy:
-      "Protected by Argon2id, hardware-grade TOTP MFA, and strict single-Super-Admin database constraints.",
+      "Sign in with email and password. When Email OTP MFA is enabled in Console Security, a 6-digit verification code is dispatched to your email.",
     targetHref: "/admin/dashboard",
   },
 } as const;
@@ -69,7 +76,9 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [mfaCode, setMfaCode] = React.useState("");
-  const [requiresMfa, setRequiresMfa] = React.useState(portal === "admin");
+  const [requiresMfa, setRequiresMfa] = React.useState(false);
+  const [maskedEmail, setMaskedEmail] = React.useState<string | null>(null);
+  const [resendingOtp, setResendingOtp] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
   const [successMsg, setSuccessMsg] = React.useState<string | null>(null);
@@ -95,12 +104,16 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
       const res = await login({
         email,
         password,
-        ...(mfaCode.trim() ? { mfaCode: mfaCode.trim() } : {}),
+        ...(requiresMfa && mfaCode.trim() ? { mfaCode: mfaCode.trim() } : {}),
       });
 
       if (res.requiresMfa) {
         setRequiresMfa(true);
-        setErrorMsg("Enter the 6-digit authenticator code to complete sign in.");
+        setMaskedEmail(res.maskedEmail ?? email);
+        setSuccessMsg(
+          res.message ??
+            `A 6-digit verification OTP has been sent to ${res.maskedEmail ?? email}.`,
+        );
         return;
       }
 
@@ -124,12 +137,33 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
       router.push(meta.targetHref);
     } catch (err) {
       if (err instanceof ApiClientError) {
+        if (err.code === "MFA_CODE_REQUIRED") {
+          setRequiresMfa(true);
+          setMaskedEmail(email);
+        }
         setErrorMsg(err.message);
       } else {
         setErrorMsg("Authentication failed. Please try again.");
       }
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    setResendingOtp(true);
+    setErrorMsg(null);
+    try {
+      const res = await apiClient.auth.login({ email, password });
+      setSuccessMsg(
+        res.message ?? `New 6-digit OTP sent to ${maskedEmail ?? email}.`,
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof ApiClientError ? err.message : "Could not resend OTP.",
+      );
+    } finally {
+      setResendingOtp(false);
     }
   };
 
@@ -140,7 +174,7 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
         <div className="relative hidden md:flex flex-col justify-between bg-gradient-to-br from-[#0b192c] via-[#132e57] to-[#175a67] p-10 text-white overflow-hidden">
           <div className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full bg-white/10 blur-3xl" />
           <div className="relative">
-            <BrandLogo href="/" surface="dark" size="md" />
+            <BrandLogo href={portal === "reader" ? "/" : "/portal"} surface="dark" size="md" />
             <div className="mt-6">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold tracking-wide text-white/95">
                 {portal === "admin" ? (
@@ -180,9 +214,19 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
 
         {/* Right Form Panel */}
         <div className="flex flex-col justify-center gap-5 p-7 sm:p-10">
-          <div className="md:hidden">
-            <BrandLogo href="/" size="sm" />
+          <div className="flex items-center justify-between gap-2 md:hidden">
+            <BrandLogo href={portal === "reader" ? "/" : "/portal"} size="sm" />
           </div>
+
+          {portal !== "reader" && (
+            <Link
+              href="/portal"
+              className="inline-flex items-center gap-1.5 self-start text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              Back to Staff Portal
+            </Link>
+          )}
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
@@ -190,14 +234,20 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
                 {isRegister
                   ? "Create your reader account"
                   : portal === "admin"
-                    ? "Super Admin Sign In"
+                    ? requiresMfa
+                      ? "Verify Email OTP"
+                      : "Super Admin Sign In"
                     : portal === "auditor"
                       ? "Auditor Studio Sign In"
                       : "Welcome back"}
               </h2>
               {portal !== "reader" && (
                 <Badge tone={portal === "admin" ? "crimson" : "teal"}>
-                  {portal === "admin" ? "MFA Required" : "Invite Only"}
+                  {portal === "admin"
+                    ? requiresMfa
+                      ? "Email OTP Required"
+                      : "Email + Optional OTP"
+                    : "Admin-Provisioned"}
                 </Badge>
               )}
             </div>
@@ -207,8 +257,10 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
                 : portal === "reader"
                   ? "Sign in to access your personalized feed and bookmarks."
                   : portal === "auditor"
-                    ? "Authorized publishers only. Accounts are provisioned by Super Admin."
-                    : "Restricted to the single verified platform Super Administrator."}
+                    ? "Sign in using the email and password issued to you by the Super Admin."
+                    : requiresMfa
+                      ? `Enter the 6-digit security code dispatched to ${maskedEmail ?? email}.`
+                      : "Enter your Super Admin email and password. If Email MFA is enabled, you will receive an OTP on email."}
             </p>
           </div>
 
@@ -236,7 +288,10 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
               role="alert"
               className="flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2.5 text-xs text-red-800 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200"
             >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <AlertCircle
+                className="mt-0.5 h-4 w-4 shrink-0"
+                aria-hidden="true"
+              />
               <span>{errorMsg}</span>
             </div>
           )}
@@ -244,9 +299,13 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
           {successMsg && (
             <div
               role="status"
-              className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200"
+              className="flex items-start gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200"
             >
-              {successMsg}
+              <Mail
+                className="mt-0.5 h-4 w-4 shrink-0"
+                aria-hidden="true"
+              />
+              <span>{successMsg}</span>
             </div>
           )}
 
@@ -272,76 +331,109 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
               </div>
             )}
 
-            <div className="space-y-1.5">
-              <label
-                htmlFor="auth-email"
-                className="block text-xs font-semibold text-[var(--text-primary)]"
-              >
-                Email address
-              </label>
-              <input
-                id="auth-email"
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder={
-                  portal === "admin"
-                    ? "Sanskriti81029@gmail.com"
-                    : portal === "auditor"
-                      ? "auditor@trendinglines.com"
-                      : "reader@example.com"
-                }
-                autoComplete="email"
-                className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-base sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-2 focus:outline-[var(--brand-primary)]"
-              />
-            </div>
+            {!requiresMfa && (
+              <>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="auth-email"
+                    className="block text-xs font-semibold text-[var(--text-primary)]"
+                  >
+                    Email address
+                  </label>
+                  <input
+                    id="auth-email"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder={
+                      portal === "admin"
+                        ? "Sanskriti81029@gmail.com"
+                        : portal === "auditor"
+                          ? "auditor@trendinglines.com"
+                          : "reader@example.com"
+                    }
+                    autoComplete="email"
+                    className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-base sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-2 focus:outline-[var(--brand-primary)]"
+                  />
+                </div>
 
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label
-                  htmlFor="auth-password"
-                  className="block text-xs font-semibold text-[var(--text-primary)]"
-                >
-                  Password
-                </label>
-                <Link
-                  href="/forgot-password"
-                  className="text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                >
-                  Forgot password?
-                </Link>
-              </div>
-              <input
-                id="auth-password"
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••••••"
-                autoComplete={isRegister ? "new-password" : "current-password"}
-                className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-base sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-2 focus:outline-[var(--brand-primary)]"
-              />
-            </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label
+                      htmlFor="auth-password"
+                      className="block text-xs font-semibold text-[var(--text-primary)]"
+                    >
+                      Password
+                    </label>
+                    <Link
+                      href="/forgot-password"
+                      className="text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    >
+                      Forgot password?
+                    </Link>
+                  </div>
+                  <input
+                    id="auth-password"
+                    type="password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••••••"
+                    autoComplete={
+                      isRegister ? "new-password" : "current-password"
+                    }
+                    className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-base sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-2 focus:outline-[var(--brand-primary)]"
+                  />
+                </div>
+              </>
+            )}
 
-            {(portal === "admin" || requiresMfa) && (
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="auth-mfa"
-                  className="block text-xs font-semibold text-[var(--text-primary)]"
-                >
-                  Authenticator 6-digit MFA code
-                </label>
-                <input
-                  id="auth-mfa"
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={mfaCode}
-                  onChange={(e) => setMfaCode(e.target.value)}
-                  placeholder="000000"
-                  className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 font-mono text-base sm:text-sm tracking-[0.25em] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-2 focus:outline-[var(--brand-primary)]"
-                />
+            {requiresMfa && (
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="auth-mfa"
+                    className="block text-xs font-semibold text-[var(--text-primary)]"
+                  >
+                    6-Digit Email Verification OTP (or Recovery Code)
+                  </label>
+                  <input
+                    id="auth-mfa"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={12}
+                    required
+                    autoFocus
+                    value={mfaCode}
+                    onChange={(e) => setMfaCode(e.target.value)}
+                    placeholder="000000"
+                    className="h-11 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 font-mono text-base sm:text-sm tracking-[0.25em] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-2 focus:outline-[var(--brand-primary)]"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <button
+                    type="button"
+                    disabled={resendingOtp}
+                    onClick={() => void handleResendOtp()}
+                    className="font-semibold text-[var(--brand-primary)] hover:underline disabled:opacity-50"
+                  >
+                    {resendingOtp ? "Sending new OTP..." : "Resend Email OTP"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRequiresMfa(false);
+                      setMfaCode("");
+                      setSuccessMsg(null);
+                      setErrorMsg(null);
+                    }}
+                    className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  >
+                    Back to password
+                  </button>
+                </div>
               </div>
             )}
 
@@ -354,7 +446,9 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
               {isRegister
                 ? "Create Reader Account"
                 : portal === "admin"
-                  ? "Verify & Enter Console"
+                  ? requiresMfa
+                    ? "Verify OTP & Enter Console"
+                    : "Sign In to Admin Console"
                   : portal === "auditor"
                     ? "Enter Auditor Studio"
                     : "Sign In"}
@@ -387,10 +481,27 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
             </p>
           ) : (
             <p className="text-center text-[11px] text-[var(--text-muted)]">
-              Public registration is disabled for this role.{" "}
-              <Link href="/" className="font-semibold hover:underline">
-                Return to public site
-              </Link>
+              {portal === "auditor" ? (
+                <>
+                  Are you the Super Admin?{" "}
+                  <Link
+                    href="/admin/login"
+                    className="font-semibold hover:underline"
+                  >
+                    Switch to Admin Login
+                  </Link>
+                </>
+              ) : (
+                <>
+                  Are you a scoped Auditor?{" "}
+                  <Link
+                    href="/auditor/login"
+                    className="font-semibold hover:underline"
+                  >
+                    Switch to Auditor Login
+                  </Link>
+                </>
+              )}
             </p>
           )}
         </div>

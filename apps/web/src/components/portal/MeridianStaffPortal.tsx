@@ -2,13 +2,10 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowRight, Check, KeyRound, ShieldCheck, X } from "lucide-react";
-import { apiClient, ApiClientError } from "@/lib/api-client";
-
-export type PortalSignupRole = "auditor" | "admin";
+import { KeyRound, ShieldCheck } from "lucide-react";
 
 export interface MeridianStaffPortalProps {
-  defaultRole?: PortalSignupRole;
+  defaultRole?: "auditor" | "admin";
 }
 
 const VIDEO_SRC =
@@ -109,11 +106,12 @@ const MERIDIAN_CSS = `
   justify-content: center;
   gap: 8px;
   height: 40px;
-  padding: 0 20px;
+  padding: 0 22px;
   border-radius: 999px;
   font-size: 13.5px;
   font-weight: 500;
   letter-spacing: 0.01em;
+  text-decoration: none;
   cursor: pointer;
   transition: background-color .22s ease, color .22s ease, border-color .22s ease, transform .15s ease;
 }
@@ -208,10 +206,10 @@ const MERIDIAN_CSS = `
 @media (max-width: 900px) {
   .meridian-nav ul {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     column-gap: 16px;
     row-gap: 4px;
-    max-width: 560px;
+    max-width: 520px;
     margin: 0 auto;
   }
   .meridian-nav li {
@@ -246,27 +244,12 @@ export function MeridianStaffPortal({
   defaultRole = "auditor",
 }: MeridianStaffPortalProps) {
   const videoRef = React.useRef<HTMLVideoElement>(null);
-  const [modalRole, setModalRole] = React.useState<PortalSignupRole | null>(
-    null,
-  );
   const [year, setYear] = React.useState(2026);
-
-  // Onboarding Sign-Up Form State
-  const [fullName, setFullName] = React.useState("");
-  const [email, setEmail] = React.useState("");
-  const [credentialCode, setCredentialCode] = React.useState("");
-  const [password, setPassword] = React.useState("");
-  const [confirmPassword, setConfirmPassword] = React.useState("");
-  const [submitting, setSubmitting] = React.useState(false);
-  const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
-  const [completedRole, setCompletedRole] =
-    React.useState<PortalSignupRole | null>(null);
 
   React.useEffect(() => {
     setYear(new Date().getFullYear());
   }, []);
 
-  // Reduced motion & viewport visibility video controller
   React.useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -293,66 +276,6 @@ export function MeridianStaffPortal({
     io.observe(video);
     return () => io.disconnect();
   }, []);
-
-  React.useEffect(() => {
-    if (!modalRole) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setModalRole(null);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [modalRole]);
-
-  const openModal = (role: PortalSignupRole) => {
-    setModalRole(role);
-    setErrorMsg(null);
-    setCompletedRole(null);
-  };
-
-  const switchModalRole = (role: PortalSignupRole) => {
-    setModalRole(role);
-    setErrorMsg(null);
-    setCompletedRole(null);
-  };
-
-  const handleSignup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!modalRole) return;
-    setErrorMsg(null);
-
-    if (!fullName.trim() || !email.trim()) {
-      setErrorMsg("Enter your full name and official email address.");
-      return;
-    }
-    if (password.length < 12) {
-      setErrorMsg("Password must be at least 12 characters long.");
-      return;
-    }
-    if (password !== confirmPassword) {
-      setErrorMsg("Password confirmation does not match.");
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      if (modalRole === "auditor" && credentialCode.trim().length >= 16) {
-        await apiClient.auth.acceptAuditorInvite({
-          token: credentialCode.trim(),
-          name: fullName.trim(),
-          password,
-        });
-      }
-      setCompletedRole(modalRole);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof ApiClientError
-          ? err.message
-          : "Unable to complete onboarding verification.",
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   return (
     <div className="meridian-portal" data-default-role={defaultRole}>
@@ -433,46 +356,40 @@ export function MeridianStaffPortal({
           </p>
 
           <p className="meridian-tagline">
-            Editorial stewardship and platform governance. Select your desk below
-            to create your Auditor or Super Admin credentials.
+            Editorial stewardship and platform governance. Choose your desk to
+            proceed directly to authentication.
           </p>
 
-          {/* Strictly TWO Sign Up Options — Zero Login Options */}
+          {/* Direct Links to Dedicated Admin & Auditor Login Portals */}
           <div
             className="meridian-actions"
             role="group"
-            aria-label="Staff sign up options"
+            aria-label="Portal login destinations"
           >
-            <button
-              type="button"
-              onClick={() => openModal("auditor")}
+            <Link
+              href="/admin/login"
               className="meridian-btn meridian-btn-primary"
             >
-              <KeyRound size={15} aria-hidden="true" />
-              Auditor Sign Up
-            </button>
+              <ShieldCheck size={15} aria-hidden="true" />
+              Admin Login
+            </Link>
 
-            <button
-              type="button"
-              onClick={() => openModal("admin")}
+            <Link
+              href="/auditor/login"
               className="meridian-btn meridian-btn-outline"
             >
-              <ShieldCheck size={15} aria-hidden="true" />
-              Admin Sign Up
-            </button>
+              <KeyRound size={15} aria-hidden="true" />
+              Auditor Login
+            </Link>
           </div>
 
-          {/* Engraved Dot-Separated Desk Links (No Login links) */}
-          <nav className="meridian-nav" aria-label="Desk portals">
+          <nav className="meridian-nav" aria-label="Portal destinations">
             <ul>
               <li>
                 <Link href="/auditor/dashboard">Auditor Studio</Link>
               </li>
               <li>
                 <Link href="/admin/dashboard">Admin Console</Link>
-              </li>
-              <li>
-                <Link href="/auditor/accept-invite">Activate Invite</Link>
               </li>
               <li>
                 <Link href="/">Public Edition</Link>
@@ -485,383 +402,6 @@ export function MeridianStaffPortal({
           </p>
         </div>
       </footer>
-
-      {/* Engraved Sign-Up Modal (Auditor or Admin) */}
-      {modalRole && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={
-            modalRole === "auditor" ? "Auditor Sign Up" : "Admin Sign Up"
-          }
-          onClick={() => setModalRole(null)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 50,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 16,
-            background: "rgba(43, 58, 48, 0.42)",
-            backdropFilter: "blur(4px)",
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: "100%",
-              maxWidth: 460,
-              background: "var(--paper)",
-              color: "var(--ink)",
-              border: "1.5px solid var(--ink)",
-              borderRadius: 20,
-              padding: "24px 26px",
-              boxShadow: "0 28px 64px -20px rgba(24, 34, 27, 0.45)",
-              textAlign: "left",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "flex-start",
-                justifyContent: "space-between",
-                gap: 12,
-                borderBottom: "1px solid rgba(43, 58, 48, 0.16)",
-                paddingBottom: 14,
-              }}
-            >
-              <div>
-                <p
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 600,
-                    letterSpacing: "0.08em",
-                    textTransform: "uppercase",
-                    color: "var(--muted)",
-                  }}
-                >
-                  {modalRole === "auditor"
-                    ? "Scoped Editorial Desk"
-                    : "Single Super Admin Policy"}
-                </p>
-                <h2
-                  style={{
-                    margin: "4px 0 0",
-                    fontFamily: "var(--serif)",
-                    fontSize: 26,
-                    fontWeight: 600,
-                    lineHeight: 1.15,
-                  }}
-                >
-                  {modalRole === "auditor"
-                    ? "Auditor Sign Up"
-                    : "Admin Sign Up"}
-                </h2>
-              </div>
-
-              <button
-                type="button"
-                aria-label="Close sign up dialog"
-                onClick={() => setModalRole(null)}
-                style={{
-                  display: "grid",
-                  placeItems: "center",
-                  width: 32,
-                  height: 32,
-                  borderRadius: 999,
-                  border: "1px solid rgba(43, 58, 48, 0.2)",
-                  background: "transparent",
-                  color: "var(--ink)",
-                  cursor: "pointer",
-                }}
-              >
-                <X size={16} aria-hidden="true" />
-              </button>
-            </div>
-
-            {/* Role Toggle Inside Modal (Strictly between the 2 Sign Up options) */}
-            <div
-              role="group"
-              aria-label="Switch sign up role"
-              style={{
-                display: "grid",
-                gridTemplateColumns: "1fr 1fr",
-                gap: 6,
-                marginTop: 14,
-                padding: 4,
-                borderRadius: 999,
-                background: "rgba(43, 58, 48, 0.08)",
-              }}
-            >
-              {(["auditor", "admin"] as const).map((r) => {
-                const active = modalRole === r;
-                return (
-                  <button
-                    key={r}
-                    type="button"
-                    onClick={() => switchModalRole(r)}
-                    style={{
-                      height: 32,
-                      borderRadius: 999,
-                      border: 0,
-                      cursor: "pointer",
-                      fontSize: 12.5,
-                      fontWeight: 600,
-                      background: active ? "var(--ink)" : "transparent",
-                      color: active ? "var(--paper)" : "var(--ink-soft)",
-                      transition: "background-color .2s, color .2s",
-                    }}
-                  >
-                    {r === "auditor" ? "Auditor Sign Up" : "Admin Sign Up"}
-                  </button>
-                );
-              })}
-            </div>
-
-            {completedRole ? (
-              <div style={{ marginTop: 18, display: "grid", gap: 14 }}>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "flex-start",
-                    gap: 10,
-                    padding: 14,
-                    borderRadius: 12,
-                    background: "rgba(43, 58, 48, 0.09)",
-                    border: "1px solid rgba(43, 58, 48, 0.2)",
-                    fontSize: 13,
-                    lineHeight: 1.5,
-                  }}
-                >
-                  <Check
-                    size={18}
-                    style={{ marginTop: 2, flexShrink: 0 }}
-                    aria-hidden="true"
-                  />
-                  <div>
-                    <strong style={{ display: "block" }}>
-                      {completedRole === "auditor"
-                        ? "Auditor Studio Onboarding Ready"
-                        : "Super Admin Onboarding Ready"}
-                    </strong>
-                    <span style={{ color: "var(--ink-soft)" }}>
-                      {completedRole === "auditor"
-                        ? `Profile prepared for ${fullName}. Proceed to the Auditor Studio dashboard or customize your profile picture.`
-                        : `Governance profile prepared for ${fullName}. Enroll mandatory TOTP MFA before managing platform resources.`}
-                    </span>
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    gap: 8,
-                    justifyContent: "flex-end",
-                  }}
-                >
-                  <Link
-                    href={
-                      completedRole === "auditor"
-                        ? "/auditor/profile"
-                        : "/admin/security"
-                    }
-                    className="meridian-btn meridian-btn-outline"
-                    style={{ textDecoration: "none" }}
-                  >
-                    {completedRole === "auditor"
-                      ? "Customize Profile"
-                      : "Enroll TOTP MFA"}
-                  </Link>
-                  <Link
-                    href={
-                      completedRole === "auditor"
-                        ? "/auditor/dashboard"
-                        : "/admin/dashboard"
-                    }
-                    className="meridian-btn meridian-btn-primary"
-                    style={{ textDecoration: "none" }}
-                  >
-                    Enter{" "}
-                    {completedRole === "auditor"
-                      ? "Auditor Studio"
-                      : "Admin Console"}
-                    <ArrowRight size={14} aria-hidden="true" />
-                  </Link>
-                </div>
-              </div>
-            ) : (
-              <form
-                onSubmit={(e) => void handleSignup(e)}
-                style={{ marginTop: 16, display: "grid", gap: 12 }}
-              >
-                {errorMsg && (
-                  <div
-                    role="alert"
-                    style={{
-                      padding: "10px 12px",
-                      borderRadius: 10,
-                      border: "1px solid rgba(177, 65, 42, 0.45)",
-                      background: "rgba(177, 65, 42, 0.1)",
-                      color: "#8f3220",
-                      fontSize: 12.5,
-                    }}
-                  >
-                    {errorMsg}
-                  </div>
-                )}
-
-                <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
-                  <span style={{ fontWeight: 600, color: "var(--ink-soft)" }}>
-                    Full Name
-                  </span>
-                  <input
-                    type="text"
-                    required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder={
-                      modalRole === "auditor" ? "Tech by Sanskar" : "Sanskriti"
-                    }
-                    style={{
-                      height: 38,
-                      padding: "0 12px",
-                      borderRadius: 10,
-                      border: "1px solid rgba(43, 58, 48, 0.28)",
-                      background: "rgba(255, 255, 255, 0.65)",
-                      color: "var(--ink)",
-                      fontSize: 13.5,
-                    }}
-                  />
-                </label>
-
-                <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
-                  <span style={{ fontWeight: 600, color: "var(--ink-soft)" }}>
-                    {modalRole === "auditor"
-                      ? "Invited Editorial Email"
-                      : "Super Admin Email"}
-                  </span>
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder={
-                      modalRole === "auditor"
-                        ? "auditor@trendinglines.com"
-                        : "Sanskriti81029@gmail.com"
-                    }
-                    style={{
-                      height: 38,
-                      padding: "0 12px",
-                      borderRadius: 10,
-                      border: "1px solid rgba(43, 58, 48, 0.28)",
-                      background: "rgba(255, 255, 255, 0.65)",
-                      color: "var(--ink)",
-                      fontSize: 13.5,
-                    }}
-                  />
-                </label>
-
-                <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
-                  <span style={{ fontWeight: 600, color: "var(--ink-soft)" }}>
-                    {modalRole === "auditor"
-                      ? "Invitation Token (from Super Admin)"
-                      : "Bootstrap Provisioning Secret"}
-                  </span>
-                  <input
-                    type="text"
-                    value={credentialCode}
-                    onChange={(e) => setCredentialCode(e.target.value)}
-                    placeholder={
-                      modalRole === "auditor"
-                        ? "Paste single-use invite token (optional in preview)"
-                        : "Platform provisioning key (optional in preview)"
-                    }
-                    style={{
-                      height: 38,
-                      padding: "0 12px",
-                      borderRadius: 10,
-                      border: "1px solid rgba(43, 58, 48, 0.28)",
-                      background: "rgba(255, 255, 255, 0.65)",
-                      color: "var(--ink)",
-                      fontSize: 13,
-                    }}
-                  />
-                </label>
-
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "1fr 1fr",
-                    gap: 10,
-                  }}
-                >
-                  <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
-                    <span style={{ fontWeight: 600, color: "var(--ink-soft)" }}>
-                      Password (12+ chars)
-                    </span>
-                    <input
-                      type="password"
-                      required
-                      minLength={12}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••••••"
-                      style={{
-                        height: 38,
-                        padding: "0 12px",
-                        borderRadius: 10,
-                        border: "1px solid rgba(43, 58, 48, 0.28)",
-                        background: "rgba(255, 255, 255, 0.65)",
-                        color: "var(--ink)",
-                        fontSize: 13.5,
-                      }}
-                    />
-                  </label>
-
-                  <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
-                    <span style={{ fontWeight: 600, color: "var(--ink-soft)" }}>
-                      Confirm Password
-                    </span>
-                    <input
-                      type="password"
-                      required
-                      minLength={12}
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="••••••••••••"
-                      style={{
-                        height: 38,
-                        padding: "0 12px",
-                        borderRadius: 10,
-                        border: "1px solid rgba(43, 58, 48, 0.28)",
-                        background: "rgba(255, 255, 255, 0.65)",
-                        color: "var(--ink)",
-                        fontSize: 13.5,
-                      }}
-                    />
-                  </label>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="meridian-btn meridian-btn-primary"
-                  style={{ width: "100%", marginTop: 4 }}
-                >
-                  {submitting
-                    ? "Provisioning Desk..."
-                    : modalRole === "auditor"
-                      ? "Complete Auditor Sign Up"
-                      : "Complete Admin Sign Up"}
-                </button>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

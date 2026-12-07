@@ -8,7 +8,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import type { UserRole } from "@trendinglines/shared-types";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import jwt, { type SignOptions } from "jsonwebtoken";
 import { AuditService } from "../audit/audit.service";
 import { PasswordService } from "../common/crypto/password.service";
@@ -47,6 +47,16 @@ export interface SessionTokensResult {
     mfaEnabled: boolean;
   };
 }
+
+export interface MfaChallengeResult {
+  requiresMfa: true;
+  mfaChannel: "EMAIL_OTP";
+  maskedEmail: string;
+  message: string;
+  devOtp?: string;
+}
+
+export type LoginOutcome = SessionTokensResult | MfaChallengeResult;
 
 @Injectable()
 export class AuthService {
@@ -169,7 +179,7 @@ export class AuthService {
     return { verified: true };
   }
 
-  async login(dto: LoginDto, meta: RequestMetadata): Promise<SessionTokensResult> {
+  async login(dto: LoginDto, meta: RequestMetadata): Promise<LoginOutcome> {
     const email = this.passwordService.normalizeEmail(dto.email);
     const ipHash = meta.ip ? this.passwordService.sha256Hex(meta.ip) : null;
     const user = await this.prisma.user.findUnique({
@@ -229,14 +239,56 @@ export class AuthService {
       });
     }
 
-    let mfaVerified = false;
+    let mfaVerified = !user.mfaEnabled;
     if (user.mfaEnabled) {
       const mfaCode = dto.mfaCode?.trim();
       if (!mfaCode) {
-        throw new UnauthorizedException({
-          code: "MFA_CODE_REQUIRED",
-          message: "A valid 6-digit MFA code or recovery code is required.",
+        const otp = String(randomInt(100000, 1000000));
+        const otpHash = this.passwordService.sha256Hex(`${user.id}:${otp}`);
+        const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+        const otpId = randomUUID();
+
+        await this.prisma.$transaction(async (tx) => {
+          await tx.passwordResetToken.updateMany({
+            where: { userId: user.id, purpose: "EMAIL_MFA_OTP", usedAt: null },
+            data: { usedAt: new Date() },
+          });
+          await tx.passwordResetToken.create({
+            data: {
+              id: otpId,
+              userId: user.id,
+              tokenHash: otpHash,
+              purpose: "EMAIL_MFA_OTP",
+              expiresAt,
+            },
+          });
+          await tx.emailJob.create({
+            data: {
+              recipientUserId: user.id,
+              recipientEmailSnapshot: user.email,
+              templateKey: "ADMIN_LOGIN_EMAIL_OTP",
+              idempotencyKey: `email_otp:${user.id}:${otpId}`,
+              status: "QUEUED",
+            },
+          });
         });
+
+        await this.auditService.record({
+          actorId: user.id,
+          action: "LOGIN_EMAIL_OTP_SENT",
+          entityType: "User",
+          entityId: user.id,
+          ip: meta.ip,
+        });
+
+        const env = loadEnv();
+        return {
+          requiresMfa: true,
+          mfaChannel: "EMAIL_OTP",
+          maskedEmail: this.maskEmail(user.email),
+          message: `A 6-digit verification OTP has been sent to ${this.maskEmail(user.email)}.`,
+          ...(env.NODE_ENV === "test" ? { devOtp: otp } : {}),
+        };
       }
       mfaVerified = await this.verifyUserMfaCode(user.id, mfaCode);
       if (!mfaVerified) {
@@ -646,6 +698,31 @@ export class AuthService {
     };
   }
 
+  async toggleEmailOtpMfa(
+    userId: string,
+    enabled: boolean,
+    meta: RequestMetadata,
+  ) {
+    const user = await this.prisma.user.update({
+      where: { id: userId },
+      data: { mfaEnabled: enabled },
+      select: { id: true, mfaEnabled: true },
+    });
+
+    await this.auditService.record({
+      actorId: userId,
+      action: enabled ? "EMAIL_OTP_MFA_ENABLED" : "EMAIL_OTP_MFA_DISABLED",
+      entityType: "User",
+      entityId: userId,
+      ip: meta.ip,
+    });
+
+    return {
+      mfaEnabled: user.mfaEnabled,
+      channel: "EMAIL_OTP" as const,
+    };
+  }
+
   async acceptAuditorInvite(dto: AcceptAuditorInviteDto, meta: RequestMetadata) {
     const tokenHash = this.passwordService.sha256Hex(dto.token);
     const record = await this.prisma.passwordResetToken.findUnique({
@@ -993,7 +1070,31 @@ export class AuthService {
     );
   }
 
+  private maskEmail(email: string): string {
+    const [local = "", domain = ""] = email.split("@");
+    const visible = local.slice(0, 2);
+    return `${visible}***@${domain}`;
+  }
+
   private async verifyUserMfaCode(userId: string, code: string): Promise<boolean> {
+    const otpHash = this.passwordService.sha256Hex(`${userId}:${code}`);
+    const emailOtp = await this.prisma.passwordResetToken.findFirst({
+      where: {
+        userId,
+        purpose: "EMAIL_MFA_OTP",
+        tokenHash: otpHash,
+        usedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+    });
+    if (emailOtp) {
+      await this.prisma.passwordResetToken.update({
+        where: { id: emailOtp.id },
+        data: { usedAt: new Date() },
+      });
+      return true;
+    }
+
     const env = loadEnv();
     const method = await this.prisma.mfaMethod.findFirst({
       where: { userId, type: "TOTP", verifiedAt: { not: null } },

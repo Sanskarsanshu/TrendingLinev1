@@ -5,15 +5,27 @@ import {
   AUDITOR_PERMISSIONS,
   type AuditorPermissionKey,
 } from "@trendinglines/shared-types";
-import { Plus, ShieldCheck } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
 import { useAuth } from "@/components/shared/AuthProvider";
 import {
   BlockButton,
+  BlockDrawer,
+  IconButton,
   InitialsAvatar,
   focusRing,
 } from "@/components/ui/app-dashboard-shell-utils/app-block-kit";
 import { useAdminConsole } from "@/components/admin/AdminConsoleContext";
-import { apiClient } from "@/lib/api-client";
+import { apiClient, ApiClientError } from "@/lib/api-client";
 import {
   AUDITOR_ACCOUNTS,
   CATEGORIES,
@@ -52,6 +64,37 @@ const AUDITOR_STATUS_STYLE: Record<
   },
 };
 
+const DEFAULT_EDITORIAL_PERMS: AuditorPermissionKey[] = [
+  "article:create",
+  "article:edit_own",
+  "article:publish",
+  "article:schedule",
+  "comment:moderate_assigned",
+  "analytics:view_own",
+];
+
+function generateStrongPassword(): string {
+  const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const lower = "abcdefghijkmnopqrstuvwxyz";
+  const digits = "23456789";
+  const symbols = "!@#$%^&*-_";
+  const all = upper + lower + digits + symbols;
+  const pick = (pool: string) =>
+    pool[Math.floor(Math.random() * pool.length)] ?? "A";
+  const chars = [
+    pick(upper),
+    pick(upper),
+    pick(lower),
+    pick(lower),
+    pick(digits),
+    pick(digits),
+    pick(symbols),
+    pick(symbols),
+    ...Array.from({ length: 8 }, () => pick(all)),
+  ];
+  return chars.sort(() => Math.random() - 0.5).join("");
+}
+
 export default function AdminAuditorsPage() {
   const { isAuthenticated } = useAuth();
   const { searchQuery, setAuditorCount, notify, registerExport } =
@@ -65,21 +108,32 @@ export default function AdminAuditorsPage() {
   const [statusFilter, setStatusFilter] = React.useState<
     "ALL" | AuditorAccountFixture["status"]
   >("ALL");
+
+  // Create Auditor Credentials Form State
   const [showCreate, setShowCreate] = React.useState(false);
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [designation, setDesignation] = React.useState("Staff Correspondent");
+  const [password, setPassword] = React.useState("");
+  const [confirmPassword, setConfirmPassword] = React.useState("");
+  const [showPw, setShowPw] = React.useState(false);
+  const [requirePasswordChange, setRequirePasswordChange] =
+    React.useState(false);
   const [selectedCats, setSelectedCats] = React.useState<string[]>([
     "Technology",
   ]);
   const [selectedPerms, setSelectedPerms] = React.useState<
     AuditorPermissionKey[]
-  >([
-    "article:create",
-    "article:edit_own",
-    "article:publish",
-    "analytics:view_own",
-  ]);
+  >(DEFAULT_EDITORIAL_PERMS);
+  const [creating, setCreating] = React.useState(false);
+  const [formError, setFormError] = React.useState<string | null>(null);
+
+  // Scope Editor Drawer State
+  const [editingAuditor, setEditingAuditor] =
+    React.useState<AuditorAccountFixture | null>(null);
+  const [editCats, setEditCats] = React.useState<string[]>([]);
+  const [editPerms, setEditPerms] = React.useState<AuditorPermissionKey[]>([]);
+  const [savingScope, setSavingScope] = React.useState(false);
 
   React.useEffect(() => {
     setAuditorCount(auditors.length);
@@ -114,13 +168,29 @@ export default function AdminAuditorsPage() {
               publishedCount: 0,
               lastLogin: a.lastLoginAt
                 ? new Date(a.lastLoginAt).toLocaleString()
-                : "Invite pending",
+                : "Credentials ready",
             })),
           );
         }
       })
       .catch(() => undefined);
   }, [isAuthenticated]);
+
+  const strengthChecks = React.useMemo(
+    () => [
+      { label: "12+ chars", ok: password.length >= 12 },
+      {
+        label: "Upper & lower",
+        ok: /[a-z]/.test(password) && /[A-Z]/.test(password),
+      },
+      { label: "Number", ok: /\d/.test(password) },
+      { label: "Symbol", ok: /[^A-Za-z0-9]/.test(password) },
+    ],
+    [password],
+  );
+
+  const passwordsMatch =
+    confirmPassword.length > 0 && password === confirmPassword;
 
   const toggleCat = (catName: string) => {
     setSelectedCats((prev) =>
@@ -136,20 +206,59 @@ export default function AdminAuditorsPage() {
     );
   };
 
+  const handleGenerate = () => {
+    const pwd = generateStrongPassword();
+    setPassword(pwd);
+    setConfirmPassword(pwd);
+    setShowPw(true);
+    notify("Generated 16-character strong Auditor password");
+  };
+
+  const handleCopyPassword = () => {
+    if (!password) return;
+    navigator.clipboard?.writeText(password).catch(() => undefined);
+    notify("Copied Auditor password to clipboard");
+  };
+
   const handleProvision = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !email.trim()) return;
+    setFormError(null);
+
+    if (!name.trim() || !email.trim()) {
+      setFormError("Actual Auditor name and email address are required.");
+      return;
+    }
+    if (password.length < 12) {
+      setFormError("Auditor password must be at least 12 characters long.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setFormError("Password and Confirm Password do not match.");
+      return;
+    }
+    if (selectedCats.length === 0) {
+      setFormError("Assign at least one editorial category.");
+      return;
+    }
+    if (selectedPerms.length === 0) {
+      setFormError("Select at least one granular permission.");
+      return;
+    }
 
     const categoryIds = categories
       .filter((c) => selectedCats.includes(c.name))
       .map((c) => c.id);
 
-    if (isAuthenticated && categoryIds.length > 0) {
-      try {
+    setCreating(true);
+    try {
+      if (isAuthenticated && categoryIds.length > 0) {
         const res = await apiClient.admin.createAuditor({
           name: name.trim(),
           email: email.trim(),
-          designation,
+          designation: designation.trim() || "Editorial Auditor",
+          password,
+          confirmPassword,
+          requirePasswordChange,
           categoryIds,
           permissions: selectedPerms,
         });
@@ -158,43 +267,100 @@ export default function AdminAuditorsPage() {
             id: res.auditor.id,
             name: res.auditor.name,
             email: res.auditor.email,
-            designation,
-            status: "PENDING_VERIFICATION",
+            designation: designation.trim() || "Editorial Auditor",
+            status: res.auditor.status as AuditorAccountFixture["status"],
             assignedCategories: selectedCats,
             permissions: selectedPerms,
             publishedCount: 0,
-            lastLogin: "Invite sent (single-use)",
+            lastLogin: "Ready at /auditor/login",
           },
           ...prev,
         ]);
-        notify(`Provisioned auditor invite for ${res.auditor.name}`);
-        setName("");
-        setEmail("");
-        setShowCreate(false);
-        return;
-      } catch {
-        /* fallback below when previewing without API session */
+        notify(
+          `Credentials created for ${res.auditor.name} — active at /auditor/login`,
+        );
+      } else {
+        setAuditors((prev) => [
+          {
+            id: `aud-${Date.now()}`,
+            name: name.trim(),
+            email: email.trim(),
+            designation: designation.trim() || "Editorial Auditor",
+            status: "ACTIVE",
+            assignedCategories: selectedCats,
+            permissions: selectedPerms,
+            publishedCount: 0,
+            lastLogin: "Credentials ready (preview mode)",
+          },
+          ...prev,
+        ]);
+        notify(`Auditor ${name.trim()} created (preview mode)`);
       }
+
+      setName("");
+      setEmail("");
+      setPassword("");
+      setConfirmPassword("");
+      setRequirePasswordChange(false);
+      setShowCreate(false);
+    } catch (err) {
+      setFormError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Failed to create Auditor credentials.",
+      );
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const openScopeEditor = (aud: AuditorAccountFixture) => {
+    setEditingAuditor(aud);
+    setEditCats([...aud.assignedCategories]);
+    setEditPerms([...aud.permissions]);
+  };
+
+  const handleSaveScope = async () => {
+    if (!editingAuditor) return;
+    if (editCats.length === 0 || editPerms.length === 0) {
+      notify("Select at least one category and one permission.");
+      return;
     }
 
-    setAuditors((prev) => [
-      {
-        id: `aud-${Date.now()}`,
-        name: name.trim(),
-        email: email.trim(),
-        designation,
-        status: "PENDING_VERIFICATION",
-        assignedCategories: selectedCats,
-        permissions: selectedPerms,
-        publishedCount: 0,
-        lastLogin: "Invite sent (single-use)",
-      },
-      ...prev,
-    ]);
-    notify(`Invite queued for ${name.trim()}`);
-    setName("");
-    setEmail("");
-    setShowCreate(false);
+    const categoryIds = categories
+      .filter((c) => editCats.includes(c.name))
+      .map((c) => c.id);
+
+    setSavingScope(true);
+    try {
+      if (
+        isAuthenticated &&
+        !editingAuditor.id.startsWith("aud-") &&
+        categoryIds.length > 0
+      ) {
+        await apiClient.admin.updateAuditorPermissions(editingAuditor.id, {
+          categoryIds,
+          permissions: editPerms,
+        });
+      }
+      setAuditors((prev) =>
+        prev.map((a) =>
+          a.id === editingAuditor.id
+            ? { ...a, assignedCategories: editCats, permissions: editPerms }
+            : a,
+        ),
+      );
+      notify(`Updated scope & permissions for ${editingAuditor.name}`);
+      setEditingAuditor(null);
+    } catch (err) {
+      notify(
+        err instanceof ApiClientError
+          ? err.message
+          : "Failed to update auditor scope.",
+      );
+    } finally {
+      setSavingScope(false);
+    }
   };
 
   const toggleSuspend = (id: string) => {
@@ -234,9 +400,14 @@ export default function AdminAuditorsPage() {
   React.useEffect(() => {
     registerExport(() => {
       const csv = [
-        ["Name", "Email", "Designation", "Categories", "Permissions", "Status"].join(
-          ",",
-        ),
+        [
+          "Name",
+          "Email",
+          "Designation",
+          "Categories",
+          "Permissions",
+          "Status",
+        ].join(","),
         ...filtered.map((a) =>
           [
             `"${a.name}"`,
@@ -271,16 +442,20 @@ export default function AdminAuditorsPage() {
             Auditor Management
           </h1>
           <p className="mt-2 text-[13px] text-[color:var(--bjork-text-muted)]">
-            Provision invite-only editorial accounts with category assignments and
-            granular RBAC permissions.
+            Create Auditor credentials with Name, Email, Password, Assigned
+            Categories, and Granular Permissions so they can sign in directly at
+            /auditor/login.
           </p>
         </div>
         <BlockButton
           variant="primary"
-          onClick={() => setShowCreate((v) => !v)}
+          onClick={() => {
+            setFormError(null);
+            setShowCreate((v) => !v);
+          }}
         >
           <Plus aria-hidden="true" />
-          {showCreate ? "Close Invite Form" : "Provision Auditor"}
+          {showCreate ? "Close Form" : "Create Auditor Credentials"}
         </BlockButton>
       </div>
 
@@ -289,47 +464,202 @@ export default function AdminAuditorsPage() {
           onSubmit={(e) => void handleProvision(e)}
           className="space-y-5 rounded-[16px] border border-[color:var(--bjork-border)] bg-[var(--bjork-surface)] p-5 shadow-[var(--bjork-shadow-surface)]"
         >
-          <div className="flex items-center gap-2">
-            <ShieldCheck
-              className="size-4 text-[color:var(--blk-accent-ink)]"
-              aria-hidden="true"
-            />
-            <h2 className="text-[13.5px] font-semibold">
-              Invite New Scoped Auditor
-            </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ShieldCheck
+                className="size-4 text-[color:var(--blk-accent-ink)]"
+                aria-hidden="true"
+              />
+              <h2 className="text-[14px] font-semibold">
+                Create New Auditor Account &amp; Credentials
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <BlockButton
+                size="sm"
+                variant="secondary"
+                onClick={handleGenerate}
+              >
+                <RefreshCw aria-hidden="true" />
+                Generate Password
+              </BlockButton>
+              {password && (
+                <BlockButton
+                  size="sm"
+                  variant="ghost"
+                  onClick={handleCopyPassword}
+                >
+                  <Copy aria-hidden="true" />
+                  Copy
+                </BlockButton>
+              )}
+            </div>
           </div>
 
+          {formError && (
+            <div
+              role="alert"
+              className="rounded-[10px] border border-[color:var(--blk-error)]/30 bg-[var(--blk-error-soft)] px-3.5 py-2.5 text-[12.5px] font-medium text-[color:var(--blk-error)]"
+            >
+              {formError}
+            </div>
+          )}
+
+          {/* Row 1: Identity Details */}
           <div className="grid gap-3 sm:grid-cols-3">
-            <input
-              type="text"
-              required
-              placeholder="Full name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              className="h-9 rounded-[9px] border border-[color:var(--bjork-border)] bg-[var(--bjork-field)] px-3 text-[13px] shadow-[var(--bjork-shadow-soft)] outline-none placeholder:text-[color:var(--bjork-text-soft)] focus-visible:border-[color:var(--bjork-accent)]"
-            />
-            <input
-              type="email"
-              required
-              placeholder="Email address"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="h-9 rounded-[9px] border border-[color:var(--bjork-border)] bg-[var(--bjork-field)] px-3 text-[13px] shadow-[var(--bjork-shadow-soft)] outline-none placeholder:text-[color:var(--bjork-text-soft)] focus-visible:border-[color:var(--bjork-accent)]"
-            />
-            <input
-              type="text"
-              placeholder="Designation"
-              value={designation}
-              onChange={(e) => setDesignation(e.target.value)}
-              className="h-9 rounded-[9px] border border-[color:var(--bjork-border)] bg-[var(--bjork-field)] px-3 text-[13px] shadow-[var(--bjork-shadow-soft)] outline-none placeholder:text-[color:var(--bjork-text-soft)] focus-visible:border-[color:var(--bjork-accent)]"
-            />
+            <label className="grid gap-1.5">
+              <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[color:var(--bjork-text-soft)]">
+                Actual Auditor Name *
+              </span>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Sanskar Sharma"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="h-9 rounded-[9px] border border-[color:var(--bjork-border)] bg-[var(--bjork-field)] px-3 text-[13px] shadow-[var(--bjork-shadow-soft)] outline-none placeholder:text-[color:var(--bjork-text-soft)] focus-visible:border-[color:var(--bjork-accent)]"
+              />
+            </label>
+
+            <label className="grid gap-1.5">
+              <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[color:var(--bjork-text-soft)]">
+                Auditor Email *
+              </span>
+              <input
+                type="email"
+                required
+                placeholder="auditor@trendinglines.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="h-9 rounded-[9px] border border-[color:var(--bjork-border)] bg-[var(--bjork-field)] px-3 text-[13px] shadow-[var(--bjork-shadow-soft)] outline-none placeholder:text-[color:var(--bjork-text-soft)] focus-visible:border-[color:var(--bjork-accent)]"
+              />
+            </label>
+
+            <label className="grid gap-1.5">
+              <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[color:var(--bjork-text-soft)]">
+                Designation
+              </span>
+              <input
+                type="text"
+                placeholder="Staff Correspondent"
+                value={designation}
+                onChange={(e) => setDesignation(e.target.value)}
+                className="h-9 rounded-[9px] border border-[color:var(--bjork-border)] bg-[var(--bjork-field)] px-3 text-[13px] shadow-[var(--bjork-shadow-soft)] outline-none placeholder:text-[color:var(--bjork-text-soft)] focus-visible:border-[color:var(--bjork-accent)]"
+              />
+            </label>
           </div>
 
-          <div className="grid gap-5 md:grid-cols-2">
-            <div className="space-y-2">
-              <p className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[color:var(--bjork-text-soft)]">
-                Assigned Categories
-              </p>
+          {/* Row 2: Direct Password & Confirm Password */}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="grid gap-1.5">
+              <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[color:var(--bjork-text-soft)]">
+                Password (12+ chars) *
+              </span>
+              <div className="relative">
+                <input
+                  type={showPw ? "text" : "password"}
+                  required
+                  minLength={12}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter strong password"
+                  className="h-9 w-full rounded-[9px] border border-[color:var(--bjork-border)] bg-[var(--bjork-field)] pl-3 pr-9 text-[13px] shadow-[var(--bjork-shadow-soft)] outline-none placeholder:text-[color:var(--bjork-text-soft)] focus-visible:border-[color:var(--bjork-accent)]"
+                />
+                <button
+                  type="button"
+                  aria-label={showPw ? "Hide password" : "Show password"}
+                  onClick={() => setShowPw((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[color:var(--bjork-text-muted)] hover:text-[color:var(--bjork-text)]"
+                >
+                  {showPw ? (
+                    <EyeOff className="size-4" />
+                  ) : (
+                    <Eye className="size-4" />
+                  )}
+                </button>
+              </div>
+            </label>
+
+            <label className="grid gap-1.5">
+              <span className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[color:var(--bjork-text-soft)]">
+                Confirm Password *
+              </span>
+              <input
+                type={showPw ? "text" : "password"}
+                required
+                minLength={12}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Repeat password"
+                className="h-9 rounded-[9px] border border-[color:var(--bjork-border)] bg-[var(--bjork-field)] px-3 text-[13px] shadow-[var(--bjork-shadow-soft)] outline-none placeholder:text-[color:var(--bjork-text-soft)] focus-visible:border-[color:var(--bjork-accent)]"
+              />
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {strengthChecks.map((rule) => (
+                <span
+                  key={rule.label}
+                  className="inline-flex items-center gap-1 rounded-[6px] px-2 py-0.5 font-mono text-[11px]"
+                  style={{
+                    background: rule.ok
+                      ? "var(--blk-success-soft)"
+                      : "var(--bjork-surface-active)",
+                    color: rule.ok
+                      ? "var(--blk-success)"
+                      : "var(--bjork-text-muted)",
+                  }}
+                >
+                  {rule.ok && <Check className="size-3" aria-hidden="true" />}
+                  {rule.label}
+                </span>
+              ))}
+              {confirmPassword.length > 0 && (
+                <span
+                  className="inline-flex items-center gap-1 rounded-[6px] px-2 py-0.5 font-mono text-[11px]"
+                  style={{
+                    background: passwordsMatch
+                      ? "var(--blk-success-soft)"
+                      : "var(--blk-error-soft)",
+                    color: passwordsMatch
+                      ? "var(--blk-success)"
+                      : "var(--blk-error)",
+                  }}
+                >
+                  {passwordsMatch ? "Passwords match" : "Mismatch"}
+                </span>
+              )}
+            </div>
+
+            <label className="flex cursor-pointer items-center gap-2 text-[12px] text-[color:var(--bjork-text-medium)]">
+              <input
+                type="checkbox"
+                checked={requirePasswordChange}
+                onChange={(e) => setRequirePasswordChange(e.target.checked)}
+              />
+              Require password change on first login
+            </label>
+          </div>
+
+          {/* Row 3: Categories & Granular Permissions */}
+          <div className="grid gap-5 border-t border-[color:var(--bjork-border)] pt-4 md:grid-cols-2">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <p className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[color:var(--bjork-text-soft)]">
+                  Assigned Categories ({selectedCats.length} selected)
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedCats(categories.map((c) => c.name))
+                  }
+                  className="text-[11px] font-medium text-[color:var(--blk-accent-ink)] hover:underline"
+                >
+                  Select All
+                </button>
+              </div>
               <div className="flex flex-wrap gap-1.5">
                 {categories.map((c) => {
                   const active = selectedCats.includes(c.name);
@@ -353,10 +683,28 @@ export default function AdminAuditorsPage() {
               </div>
             </div>
 
-            <div className="space-y-2">
-              <p className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[color:var(--bjork-text-soft)]">
-                Granular Permissions
-              </p>
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <p className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[color:var(--bjork-text-soft)]">
+                  Granular Permissions ({selectedPerms.length} granted)
+                </p>
+                <div className="flex items-center gap-2.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPerms(DEFAULT_EDITORIAL_PERMS)}
+                    className="font-medium text-[color:var(--bjork-text-muted)] hover:text-[color:var(--bjork-text)] hover:underline"
+                  >
+                    Default Editorial
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPerms([...AUDITOR_PERMISSIONS])}
+                    className="font-medium text-[color:var(--blk-accent-ink)] hover:underline"
+                  >
+                    Grant All
+                  </button>
+                </div>
+              </div>
               <div className="grid gap-1.5 sm:grid-cols-2">
                 {AUDITOR_PERMISSIONS.map((perm) => (
                   <label
@@ -382,8 +730,8 @@ export default function AdminAuditorsPage() {
             >
               Cancel
             </BlockButton>
-            <BlockButton type="submit" variant="primary">
-              Create &amp; Send Invite Link
+            <BlockButton type="submit" variant="primary" loading={creating}>
+              Create Auditor Credentials
             </BlockButton>
           </div>
         </form>
@@ -439,7 +787,7 @@ export default function AdminAuditorsPage() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[740px] border-collapse text-[13px]">
+          <table className="w-full min-w-[780px] border-collapse text-[13px]">
             <thead>
               <tr className="border-y border-[color:var(--bjork-border)] bg-[var(--bjork-panel)] text-left text-[11px] uppercase tracking-[0.06em] text-[color:var(--bjork-text-soft)]">
                 <th className="px-4 py-2.5 font-medium">Auditor</th>
@@ -492,21 +840,35 @@ export default function AdminAuditorsPage() {
                       <span
                         aria-hidden="true"
                         className="size-1.5 rounded-full"
-                        style={{ background: AUDITOR_STATUS_STYLE[aud.status].ink }}
+                        style={{
+                          background: AUDITOR_STATUS_STYLE[aud.status].ink,
+                        }}
                       />
                       {AUDITOR_STATUS_STYLE[aud.status].label}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <BlockButton
-                      size="sm"
-                      variant={
-                        aud.status === "SUSPENDED" ? "secondary" : "destructive"
-                      }
-                      onClick={() => toggleSuspend(aud.id)}
-                    >
-                      {aud.status === "SUSPENDED" ? "Reactivate" : "Suspend"}
-                    </BlockButton>
+                    <div className="inline-flex items-center gap-1.5">
+                      <BlockButton
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => openScopeEditor(aud)}
+                      >
+                        <SlidersHorizontal aria-hidden="true" />
+                        Edit Scope
+                      </BlockButton>
+                      <BlockButton
+                        size="sm"
+                        variant={
+                          aud.status === "SUSPENDED"
+                            ? "secondary"
+                            : "destructive"
+                        }
+                        onClick={() => toggleSuspend(aud.id)}
+                      >
+                        {aud.status === "SUSPENDED" ? "Reactivate" : "Suspend"}
+                      </BlockButton>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -524,6 +886,123 @@ export default function AdminAuditorsPage() {
           </table>
         </div>
       </section>
+
+      {/* Slide-Over Scope & Granular Permissions Drawer */}
+      <BlockDrawer
+        open={Boolean(editingAuditor)}
+        onClose={() => setEditingAuditor(null)}
+        label={
+          editingAuditor
+            ? `Edit scope for ${editingAuditor.name}`
+            : "Edit Auditor scope"
+        }
+        side="right"
+      >
+        {editingAuditor && (
+          <div className="flex h-full flex-col justify-between">
+            <div className="space-y-5 overflow-y-auto p-5">
+              <div className="flex items-start justify-between gap-3 border-b border-[color:var(--bjork-border)] pb-4">
+                <div>
+                  <span className="font-mono text-[11px] text-[color:var(--bjork-text-muted)]">
+                    AUDITOR SCOPE &amp; RBAC
+                  </span>
+                  <h2 className="font-bjork-display mt-1 text-[22px] font-bold italic leading-tight">
+                    {editingAuditor.name}
+                  </h2>
+                  <p className="text-[12px] text-[color:var(--bjork-text-muted)]">
+                    {editingAuditor.email}
+                  </p>
+                </div>
+                <IconButton
+                  label="Close drawer"
+                  size="sm"
+                  onClick={() => setEditingAuditor(null)}
+                >
+                  <X />
+                </IconButton>
+              </div>
+
+              <div className="space-y-2.5">
+                <p className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[color:var(--bjork-text-soft)]">
+                  Assigned Categories ({editCats.length})
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {categories.map((c) => {
+                    const on = editCats.includes(c.name);
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() =>
+                          setEditCats((prev) =>
+                            prev.includes(c.name)
+                              ? prev.filter((x) => x !== c.name)
+                              : [...prev, c.name],
+                          )
+                        }
+                        className={cn(
+                          "cursor-pointer rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors",
+                          on
+                            ? "border-[color:var(--bjork-accent)] bg-[var(--bjork-accent-soft)] text-[color:var(--blk-accent-ink)]"
+                            : "border-[color:var(--bjork-border)] text-[color:var(--bjork-text-muted)] hover:bg-[var(--bjork-surface-hover)]",
+                          focusRing,
+                        )}
+                      >
+                        {c.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2.5 border-t border-[color:var(--bjork-border)] pt-4">
+                <p className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[color:var(--bjork-text-soft)]">
+                  Granular Permissions ({editPerms.length})
+                </p>
+                <div className="grid gap-2">
+                  {AUDITOR_PERMISSIONS.map((perm) => (
+                    <label
+                      key={perm}
+                      className="flex cursor-pointer items-center gap-2.5 rounded-[9px] border border-[color:var(--bjork-border)] bg-[var(--bjork-surface)] px-3 py-2 font-mono text-[12px]"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={editPerms.includes(perm)}
+                        onChange={() =>
+                          setEditPerms((prev) =>
+                            prev.includes(perm)
+                              ? prev.filter((x) => x !== perm)
+                              : [...prev, perm],
+                          )
+                        }
+                      />
+                      {perm}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-[color:var(--bjork-border)] bg-[var(--bjork-surface)] p-4">
+              <BlockButton
+                size="sm"
+                variant="secondary"
+                onClick={() => setEditingAuditor(null)}
+              >
+                Cancel
+              </BlockButton>
+              <BlockButton
+                size="sm"
+                variant="primary"
+                loading={savingScope}
+                onClick={() => void handleSaveScope()}
+              >
+                Save Scope &amp; Permissions
+              </BlockButton>
+            </div>
+          </div>
+        )}
+      </BlockDrawer>
     </>
   );
 }

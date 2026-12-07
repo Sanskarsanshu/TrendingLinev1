@@ -121,7 +121,7 @@ export class JwtAuthGuard implements CanActivate {
       name: session.user.name,
       role: session.user.role as UserRole,
       sessionId: session.id,
-      mfaVerified: Boolean(payload.mfaVerified),
+      mfaVerified: !session.user.mfaEnabled || Boolean(payload.mfaVerified),
       permissions: session.user.auditorPermissions.map(
         (p: { permission: string }) => p.permission as AuditorPermissionKey,
       ),

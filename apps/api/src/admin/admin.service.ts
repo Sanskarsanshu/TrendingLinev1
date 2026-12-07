@@ -51,8 +51,16 @@ export class AdminService {
       });
     }
 
-    const rawInviteToken = this.passwordService.generateSecureToken(32);
-    const tokenHash = this.passwordService.sha256Hex(rawInviteToken);
+    const directPassword = dto.password?.trim();
+    const passwordHash = directPassword
+      ? await this.passwordService.hashPassword(directPassword)
+      : null;
+    const rawInviteToken = directPassword
+      ? null
+      : this.passwordService.generateSecureToken(32);
+    const tokenHash = rawInviteToken
+      ? this.passwordService.sha256Hex(rawInviteToken)
+      : null;
     const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
 
     const created = await this.prisma.$transaction(async (tx) => {
@@ -61,9 +69,14 @@ export class AdminService {
           name: dto.name,
           email,
           role: "AUDITOR",
-          status: "PENDING_VERIFICATION",
+          status: passwordHash ? "ACTIVE" : "PENDING_VERIFICATION",
+          ...(passwordHash
+            ? { passwordHash, emailVerifiedAt: new Date() }
+            : {}),
           designation: dto.designation ?? "Editorial Auditor",
-          mustChangePassword: true,
+          mustChangePassword: passwordHash
+            ? Boolean(dto.requirePasswordChange)
+            : true,
         },
       });
 
@@ -81,14 +94,16 @@ export class AdminService {
         })),
       });
 
-      await tx.passwordResetToken.create({
-        data: {
-          userId: auditor.id,
-          tokenHash,
-          purpose: "INVITE",
-          expiresAt,
-        },
-      });
+      if (tokenHash) {
+        await tx.passwordResetToken.create({
+          data: {
+            userId: auditor.id,
+            tokenHash,
+            purpose: "INVITE",
+            expiresAt,
+          },
+        });
+      }
 
       return auditor;
     });
@@ -99,6 +114,7 @@ export class AdminService {
       entityType: "User",
       entityId: created.id,
       metadata: {
+        mode: passwordHash ? "DIRECT_CREDENTIALS" : "INVITE_TOKEN",
         categoryCount: dto.categoryIds.length,
         permissions: dto.permissions,
       },
@@ -114,8 +130,11 @@ export class AdminService {
         role: created.role,
         status: created.status,
       },
-      inviteQueued: true,
-      ...(env.NODE_ENV === "test" ? { devInviteToken: rawInviteToken } : {}),
+      credentialsReady: Boolean(passwordHash),
+      inviteQueued: !passwordHash,
+      ...(env.NODE_ENV === "test" && rawInviteToken
+        ? { devInviteToken: rawInviteToken }
+        : {}),
     };
   }
 
