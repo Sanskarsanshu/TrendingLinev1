@@ -69,9 +69,45 @@ const PORTAL_META = {
   },
 } as const;
 
+function resolveSafeNextPath(
+  portal: "reader" | "auditor" | "admin",
+  rawNext: string | null,
+  fallback: string,
+): string {
+  if (!rawNext) return fallback;
+  const trimmed = rawNext.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
+    return fallback;
+  }
+
+  const pathnameOnly = trimmed.split("?")[0]?.split("#")[0] ?? trimmed;
+  if (portal === "admin") {
+    if (pathnameOnly.startsWith("/admin/") && pathnameOnly !== "/admin/login") {
+      return trimmed;
+    }
+    return fallback;
+  }
+  if (portal === "auditor") {
+    if (
+      pathnameOnly.startsWith("/auditor/") &&
+      pathnameOnly !== "/auditor/login" &&
+      pathnameOnly !== "/auditor/accept-invite"
+    ) {
+      return trimmed;
+    }
+    return fallback;
+  }
+
+  if (!pathnameOnly.startsWith("/admin") && !pathnameOnly.startsWith("/auditor")) {
+    return trimmed;
+  }
+  return fallback;
+}
+
 export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
   const router = useRouter();
-  const { login, register, logout } = useAuth();
+  const { user, isAuthenticated, isLoading, login, register, logout } = useAuth();
+  const [nextPath, setNextPath] = React.useState<string | null>(null);
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
@@ -85,6 +121,30 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
 
   const meta = PORTAL_META[portal];
   const isRegister = portal === "reader" && mode === "register";
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const raw = new URLSearchParams(window.location.search).get("next");
+    if (raw) {
+      setNextPath(raw);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (isLoading || !isAuthenticated || !user) return;
+    if (portal === "admin" && user.role === "SUPER_ADMIN") {
+      router.replace(resolveSafeNextPath("admin", nextPath, "/admin/dashboard"));
+      return;
+    }
+    if (
+      portal === "auditor" &&
+      (user.role === "AUDITOR" || user.role === "SUPER_ADMIN")
+    ) {
+      router.replace(
+        resolveSafeNextPath("auditor", nextPath, "/auditor/dashboard"),
+      );
+    }
+  }, [isLoading, isAuthenticated, user, portal, nextPath, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -134,7 +194,7 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
         }
       }
 
-      router.push(meta.targetHref);
+      router.replace(resolveSafeNextPath(portal, nextPath, meta.targetHref));
     } catch (err) {
       if (err instanceof ApiClientError) {
         if (err.code === "MFA_CODE_REQUIRED") {

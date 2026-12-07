@@ -386,13 +386,13 @@ export function MeridianStaffPortal({
           <nav className="meridian-nav" aria-label="Portal destinations">
             <ul>
               <li>
-                <Link href="/auditor/dashboard">Auditor Studio</Link>
-              </li>
-              <li>
-                <Link href="/admin/dashboard">Admin Console</Link>
-              </li>
-              <li>
                 <Link href="/">Public Edition</Link>
+              </li>
+              <li>
+                <Link href="/login">Reader Sign In</Link>
+              </li>
+              <li>
+                <Link href="/forgot-password">Forgot Password</Link>
               </li>
             </ul>
           </nav>

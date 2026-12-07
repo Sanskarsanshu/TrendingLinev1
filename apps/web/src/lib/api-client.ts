@@ -180,6 +180,7 @@ export interface AuthMeResponse extends AuthUserSummary {
 
 export interface LoginResponse {
   accessToken?: string;
+  csrfToken?: string;
   user?: AuthUserSummary;
   requiresMfa?: boolean;
   mfaChannel?: "EMAIL_OTP" | "TOTP";

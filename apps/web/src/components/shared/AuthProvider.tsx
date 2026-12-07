@@ -32,6 +32,25 @@ interface AuthContextValue {
 
 const AuthContext = React.createContext<AuthContextValue | null>(null);
 
+function clearClientCsrfCookie(): void {
+  if (typeof document === "undefined") return;
+  document.cookie = "tl_csrf=; path=/; max-age=0; samesite=lax";
+}
+
+function ensureClientCsrfCookie(token?: string): void {
+  if (typeof document === "undefined" || !token) return;
+  const hasCsrf = document.cookie
+    .split("; ")
+    .some((row) => row.startsWith("tl_csrf=") && row.length > "tl_csrf=".length);
+  if (!hasCsrf) {
+    const secureFlag =
+      typeof window !== "undefined" && window.location.protocol === "https:"
+        ? "; secure"
+        : "";
+    document.cookie = `tl_csrf=${encodeURIComponent(token)}; path=/; samesite=lax${secureFlag}`;
+  }
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = React.useState<AuthUserSummary | null>(null);
   const [permissions, setPermissions] = React.useState<AuditorPermissionKey[]>([]);
@@ -71,6 +90,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (ok) {
         await loadMe();
       } else {
+        clearClientCsrfCookie();
         setUser(null);
         setPermissions([]);
         setAssignedCategories([]);
@@ -88,6 +108,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (payload: { email: string; password: string; mfaCode?: string }) => {
       const res = await apiClient.auth.login(payload);
       if (res.accessToken && !res.requiresMfa) {
+        ensureClientCsrfCookie(res.csrfToken);
         await loadMe();
       }
       return res;
@@ -106,6 +127,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await apiClient.auth.logout();
     } finally {
+      clearClientCsrfCookie();
       setAccessToken(null);
       setUser(null);
       setPermissions([]);
