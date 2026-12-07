@@ -10,14 +10,10 @@ import {
   Menu,
   MessageSquareWarning,
   PenSquare,
-  Plus,
   X,
 } from "lucide-react";
 import { BrandLogo } from "@/components/shared/BrandLogo";
 import { ThemeToggle } from "@/components/shared/ThemeToggle";
-import { AuditorFooter } from "@/components/auditor/AuditorFooter";
-import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
@@ -34,6 +30,10 @@ const NAV_ITEMS = [
 export function AuditorShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = React.useState(false);
+
+  if (pathname === "/auditor/dashboard") {
+    return <div className="min-h-screen w-full">{children}</div>;
+  }
 
   return (
     <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -128,6 +128,12 @@ export function AuditorShell({ children }: { children: React.ReactNode }) {
               </p>
             </div>
           </div>
+          <div className="flex items-center justify-between gap-2 px-2 py-1">
+            <span className="text-[11px] font-medium text-slate-400">
+              Appearance
+            </span>
+            <ThemeToggle className="border-white/15 bg-white/5 text-slate-200 hover:bg-white/15" />
+          </div>
           <Link
             href="/auditor/login"
             className="flex w-full items-center justify-center gap-2 rounded-lg bg-white/8 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-[var(--brand-crimson)] hover:text-white transition-colors"
@@ -138,39 +144,18 @@ export function AuditorShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      {/* Main Content + Exclusive Meridian-Adapted Footer */}
+      {/* Main Content (header & footer intentionally removed for Studio focus) */}
       <div className="flex min-h-screen flex-1 flex-col lg:pl-64 min-w-0">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 px-4 backdrop-blur-xs sm:px-6">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setSidebarOpen(true)}
-              aria-label="Open studio navigation"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-subtle)] lg:hidden"
-            >
-              <Menu className="h-4 w-4" aria-hidden="true" />
-            </button>
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-bold text-[var(--text-primary)]">
-                Auditor Studio
-              </span>
-              <Badge tone="teal">Editorial Publisher</Badge>
-            </div>
-          </div>
+        <button
+          type="button"
+          onClick={() => setSidebarOpen(true)}
+          aria-label="Open studio navigation"
+          className="fixed top-3.5 left-3.5 z-30 inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 shadow-md backdrop-blur-xs lg:hidden"
+        >
+          <Menu className="h-4 w-4" aria-hidden="true" />
+        </button>
 
-          <div className="flex items-center gap-2.5">
-            <Link href="/auditor/articles/new">
-              <Button size="sm" variant="teal" iconLeft={<Plus />}>
-                New Article
-              </Button>
-            </Link>
-            <ThemeToggle />
-          </div>
-        </header>
-
-        <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
-
-        <AuditorFooter />
+        <main className="flex-1 p-4 pt-16 sm:p-6 lg:p-8 lg:pt-8">{children}</main>
       </div>
     </div>
   );

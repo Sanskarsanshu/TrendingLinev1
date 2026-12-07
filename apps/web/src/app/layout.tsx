@@ -1,5 +1,11 @@
 import type { Metadata } from "next";
-import { Inter, Fraunces, Cormorant_Garamond, JetBrains_Mono } from "next/font/google";
+import {
+  Inter,
+  Fraunces,
+  Cormorant_Garamond,
+  JetBrains_Mono,
+  Urbanist,
+} from "next/font/google";
 import { AuthProvider } from "@/components/shared/AuthProvider";
 import { ThemeProvider } from "@/components/shared/ThemeProvider";
 import "./globals.css";
@@ -31,6 +37,13 @@ const jetbrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
+const urbanist = Urbanist({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-urbanist",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
   title: {
     default: "TrendingLines — Independent News & Editorial",
@@ -52,7 +65,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${inter.variable} ${fraunces.variable} ${cormorant.variable} ${jetbrainsMono.variable}`}
+      className={`${inter.variable} ${fraunces.variable} ${cormorant.variable} ${jetbrainsMono.variable} ${urbanist.variable}`}
     >
       <body className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] antialiased">
         <ThemeProvider>
