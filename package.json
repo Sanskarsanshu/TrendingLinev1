@@ -1,0 +1,20 @@
+{
+  "name": "trendinglines-v1",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TrendingLines — Three-portal digital news, blogging, editorial CMS, and administration platform.",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "db:validate": "pnpm --filter @trendinglines/database db:validate",
+    "db:generate": "pnpm --filter @trendinglines/database db:generate",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "lint": "pnpm -r --if-present lint",
+    "dev:web": "pnpm --filter @trendinglines/web dev",
+    "dev:api": "pnpm --filter @trendinglines/api dev",
+    "build": "pnpm -r --if-present build"
+  }
+}
