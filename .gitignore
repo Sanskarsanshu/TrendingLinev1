@@ -17,11 +17,12 @@ build/
 *.key
 *.crt
 
-# Database & Local Uploads / Private Data
+# Database Dumps & Local Uploads / Private Data
 *.sqlite
 *.db
-*.sql
 *.dump
+*.sql.gz
+dumps/
 uploads/
 tmp/
 temp/
