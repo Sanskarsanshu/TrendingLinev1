@@ -172,15 +172,29 @@ export function ReaderHeader() {
               onClick={() => setMobileOpen(false)}
               className="inline-flex h-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-primary)]"
             >
-              Reader Account
+              {isAuthenticated && user ? `${user.name.split(" ")[0]}'s Account` : "Reader Account"}
             </Link>
-            <Link
-              href="/login"
-              onClick={() => setMobileOpen(false)}
-              className="inline-flex h-10 items-center justify-center rounded-lg bg-[var(--brand-crimson)] text-sm font-semibold text-white"
-            >
-              Subscribe / Sign In
-            </Link>
+            {isAuthenticated ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  void logout();
+                }}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] text-sm font-semibold text-white"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+                Sign Out
+              </button>
+            ) : (
+              <Link
+                href="/login"
+                onClick={() => setMobileOpen(false)}
+                className="inline-flex h-10 items-center justify-center rounded-lg bg-[var(--brand-crimson)] text-sm font-semibold text-white"
+              >
+                Subscribe / Sign In
+              </Link>
+            )}
           </div>
         </div>
       )}

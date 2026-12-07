@@ -3,7 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Bell, Check, Clock, Eye } from "lucide-react";
+import { Bell, Camera, Check, Clock, Eye } from "lucide-react";
+import { EditorialImage } from "@/components/reader/EditorialImage";
 import { AdSlot } from "@/components/shared/AdSlot";
 import { useAuth } from "@/components/shared/AuthProvider";
 import { Badge } from "@/components/ui/Badge";
@@ -128,17 +129,32 @@ export default function CategoryPage() {
             href={`/articles/${article.categorySlug}/${article.slug}`}
             className="group flex flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xs hover:shadow-md transition-all"
           >
-            <div
-              className={`aspect-[16/10] bg-gradient-to-br ${article.accentGradient} p-4 flex items-end justify-between text-white`}
+            <EditorialImage
+              src={article.coverImage}
+              alt={article.title}
+              fallbackGradient={article.accentGradient}
+              className="aspect-[16/10] p-4 flex items-end justify-between text-white"
+              imgClassName="transition-transform duration-500 group-hover:scale-105"
             >
-              <span className="rounded bg-black/35 px-2.5 py-0.5 text-[11px] font-semibold uppercase">
-                {article.categoryName}
-              </span>
-              <span className="flex items-center gap-1 text-xs">
-                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                {article.views.toLocaleString()}
-              </span>
-            </div>
+              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
+              <div className="relative z-10 flex w-full items-center justify-between gap-2">
+                <span className="rounded bg-black/55 px-2.5 py-0.5 text-[11px] font-semibold uppercase backdrop-blur-xs">
+                  {article.categoryName}
+                </span>
+                <div className="flex items-center gap-2 text-xs">
+                  {article.gallery && article.gallery.length > 1 && (
+                    <span className="inline-flex items-center gap-1 rounded bg-black/55 px-2 py-0.5 backdrop-blur-xs">
+                      <Camera className="h-3 w-3" aria-hidden="true" />
+                      {article.gallery.length}
+                    </span>
+                  )}
+                  <span className="inline-flex items-center gap-1 rounded bg-black/55 px-2 py-0.5 backdrop-blur-xs">
+                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                    {article.views.toLocaleString()}
+                  </span>
+                </div>
+              </div>
+            </EditorialImage>
             <div className="flex flex-1 flex-col p-5">
               <h2 className="font-serif text-xl font-semibold leading-snug text-[var(--text-primary)] group-hover:text-[var(--brand-primary)]">
                 {article.title}

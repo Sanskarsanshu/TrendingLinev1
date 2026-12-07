@@ -12,6 +12,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
+import { EditorialImage } from "@/components/reader/EditorialImage";
 import { Button } from "@/components/ui/Button";
 import { useAuth } from "@/components/shared/AuthProvider";
 import { apiClient } from "@/lib/api-client";
@@ -43,6 +44,8 @@ export default function ReaderAccountPage() {
       categoryName: a.categoryName,
       authorName: a.authorName,
       publishedAt: a.publishedAt,
+      coverImage: a.coverImage,
+      accentGradient: a.accentGradient,
     })),
   );
   const [notifications, setNotifications] = React.useState([
@@ -111,15 +114,22 @@ export default function ReaderAccountPage() {
       .then((res) => {
         if (res.data.length > 0) {
           setBookmarks(
-            res.data.map((b) => ({
-              id: b.article.id,
-              title: b.article.title,
-              slug: b.article.slug,
-              categorySlug: b.article.primaryCategory.slug,
-              categoryName: b.article.primaryCategory.name,
-              authorName: b.article.author.name,
-              publishedAt: "Saved article",
-            })),
+            res.data.map((b) => {
+              const catSlug = b.article.primaryCategory.slug;
+              const fallbackMatch =
+                ARTICLES.find((a) => a.categorySlug === catSlug) ?? ARTICLES[0]!;
+              return {
+                id: b.article.id,
+                title: b.article.title,
+                slug: b.article.slug,
+                categorySlug: catSlug,
+                categoryName: b.article.primaryCategory.name,
+                authorName: b.article.author.name,
+                publishedAt: "Saved article",
+                coverImage: fallbackMatch.coverImage,
+                accentGradient: fallbackMatch.accentGradient,
+              };
+            }),
           );
         }
       })
@@ -409,15 +419,24 @@ export default function ReaderAccountPage() {
               <Link
                 key={a.id}
                 href={`/articles/${a.categorySlug}/${a.slug}`}
-                className="rounded-xl border border-[var(--border-subtle)] p-4 hover:border-[var(--brand-primary)]/40"
+                className="group flex items-center gap-3.5 rounded-xl border border-[var(--border-subtle)] p-4 hover:border-[var(--brand-primary)]/40 transition-colors"
               >
-                <Badge tone="navy">{a.categoryName}</Badge>
-                <h3 className="mt-2 text-base font-bold text-[var(--text-primary)]">
-                  {a.title}
-                </h3>
-                <p className="mt-1 text-xs text-[var(--text-muted)]">
-                  {a.authorName} · {a.publishedAt}
-                </p>
+                <EditorialImage
+                  src={a.coverImage}
+                  alt={a.title}
+                  fallbackGradient={a.accentGradient}
+                  className="h-16 w-24 shrink-0 rounded-lg"
+                  imgClassName="transition-transform duration-500 group-hover:scale-105"
+                />
+                <div className="min-w-0 flex-1">
+                  <Badge tone="navy">{a.categoryName}</Badge>
+                  <h3 className="mt-1.5 line-clamp-2 text-sm font-bold text-[var(--text-primary)] group-hover:text-[var(--brand-primary)]">
+                    {a.title}
+                  </h3>
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">
+                    {a.authorName} · {a.publishedAt}
+                  </p>
+                </div>
               </Link>
             ))}
           </div>

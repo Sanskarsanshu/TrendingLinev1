@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { Search } from "lucide-react";
+import { EditorialImage } from "@/components/reader/EditorialImage";
 import { Badge } from "@/components/ui/Badge";
 import { apiClient } from "@/lib/api-client";
 import { mapPublicArticleToFixture } from "@/lib/article-adapter";
@@ -141,20 +142,29 @@ export default function SearchPage() {
             <Link
               key={item.id}
               href={`/articles/${item.categorySlug}/${item.slug}`}
-              className="block rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 hover:border-[var(--brand-primary)]/40 transition-colors"
+              className="group flex flex-col gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 hover:border-[var(--brand-primary)]/40 hover:shadow-sm transition-all sm:flex-row sm:items-center sm:p-5"
             >
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <Badge tone="crimson">{item.categoryName}</Badge>
-                <span className="text-[var(--text-muted)]">
-                  {item.authorName} · {item.publishedAt}
-                </span>
+              <EditorialImage
+                src={item.coverImage}
+                alt={item.title}
+                fallbackGradient={item.accentGradient}
+                className="h-44 w-full shrink-0 rounded-xl sm:h-24 sm:w-36"
+                imgClassName="transition-transform duration-500 group-hover:scale-105"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <Badge tone="crimson">{item.categoryName}</Badge>
+                  <span className="text-[var(--text-muted)]">
+                    {item.authorName} · {item.publishedAt}
+                  </span>
+                </div>
+                <h2 className="mt-2 font-serif text-xl font-semibold text-[var(--text-primary)] group-hover:text-[var(--brand-primary)]">
+                  {item.title}
+                </h2>
+                <p className="mt-1.5 line-clamp-2 text-sm text-[var(--text-secondary)]">
+                  {item.excerpt}
+                </p>
               </div>
-              <h2 className="mt-2 font-serif text-xl font-semibold text-[var(--text-primary)]">
-                {item.title}
-              </h2>
-              <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
-                {item.excerpt}
-              </p>
             </Link>
           ))}
         </div>

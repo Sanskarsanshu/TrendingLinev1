@@ -4,6 +4,7 @@ import {
   Fraunces,
   Cormorant_Garamond,
   JetBrains_Mono,
+  Poppins,
   Urbanist,
 } from "next/font/google";
 import { AuthProvider } from "@/components/shared/AuthProvider";
@@ -38,6 +39,13 @@ const jetbrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
+const poppins = Poppins({
+  subsets: ["latin"],
+  weight: ["300", "400", "500", "600"],
+  variable: "--font-poppins",
+  display: "swap",
+});
+
 const urbanist = Urbanist({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
@@ -66,7 +74,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${inter.variable} ${fraunces.variable} ${cormorant.variable} ${jetbrainsMono.variable} ${urbanist.variable}`}
+      className={`${inter.variable} ${fraunces.variable} ${cormorant.variable} ${jetbrainsMono.variable} ${poppins.variable} ${urbanist.variable}`}
     >
       <body className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] antialiased">
         <ThemeProvider>

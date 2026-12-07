@@ -6,15 +6,22 @@ import { useParams } from "next/navigation";
 import {
   ArrowLeft,
   Bookmark,
+  Camera,
   Check,
   Flag,
   Heart,
+  Maximize2,
   MessageSquare,
   Plus,
   Send,
   Share2,
   ShieldCheck,
 } from "lucide-react";
+import {
+  ArticlePhotoGallery,
+  EditorialLightbox,
+} from "@/components/reader/ArticlePhotoGallery";
+import { EditorialImage } from "@/components/reader/EditorialImage";
 import { AdSlot } from "@/components/shared/AdSlot";
 import { useAuth } from "@/components/shared/AuthProvider";
 import { Badge } from "@/components/ui/Badge";
@@ -24,7 +31,9 @@ import { mapPublicArticleToFixture } from "@/lib/article-adapter";
 import {
   ARTICLES,
   COMMENTS_FIXTURE,
+  CREATORS,
   type ArticleFixture,
+  type ArticleImageItem,
   type CommentFixture,
 } from "@/lib/mock-data";
 
@@ -47,6 +56,7 @@ export default function ArticleDetailPage() {
   const [commentText, setCommentText] = React.useState("");
   const [comments, setComments] = React.useState<CommentFixture[]>(COMMENTS_FIXTURE);
   const [copied, setCopied] = React.useState(false);
+  const [lightboxIndex, setLightboxIndex] = React.useState<number | null>(null);
   const isLiveArticleRef = React.useRef(false);
 
   React.useEffect(() => {
@@ -123,6 +133,49 @@ export default function ArticleDetailPage() {
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
+
+  const authorCreator = React.useMemo(
+    () =>
+      CREATORS.find(
+        (c) => c.id === article.authorId || c.name === article.authorName,
+      ),
+    [article.authorId, article.authorName],
+  );
+
+  const lightboxImages = React.useMemo<ArticleImageItem[]>(() => {
+    const seen = new Set<string>();
+    const list: ArticleImageItem[] = [];
+    const addItem = (item: ArticleImageItem) => {
+      if (!item.url || seen.has(item.url)) return;
+      seen.add(item.url);
+      list.push(item);
+    };
+
+    if (article.coverImage) {
+      addItem({
+        url: article.coverImage,
+        caption: article.coverCaption ?? article.subtitle ?? article.title,
+        credit: article.coverCredit ?? `${article.authorName} · TrendingLines Visual Desk`,
+        label: "Cover",
+      });
+    }
+
+    for (const sec of article.sections) {
+      if (sec.image) addItem(sec.image);
+    }
+
+    if (article.gallery) {
+      for (const g of article.gallery) {
+        addItem(g);
+      }
+    }
+    return list;
+  }, [article]);
+
+  const openLightboxByUrl = (url: string) => {
+    const idx = lightboxImages.findIndex((item) => item.url === url);
+    setLightboxIndex(idx >= 0 ? idx : 0);
+  };
 
   const handleToggleLike = async () => {
     const next = !liked;
@@ -212,8 +265,17 @@ export default function ArticleDetailPage() {
         ? "prose-lg"
         : "prose-base";
 
+  const galleryPositionIdx = article.sections.length > 1 ? 0 : article.sections.length - 1;
+
   return (
     <>
+      <EditorialLightbox
+        images={lightboxImages}
+        activeIndex={lightboxIndex}
+        onClose={() => setLightboxIndex(null)}
+        onSelect={(idx) => setLightboxIndex(idx)}
+      />
+
       {/* Reading Progress Bar */}
       <div
         aria-hidden="true"
@@ -256,7 +318,7 @@ export default function ArticleDetailPage() {
           </div>
         </div>
 
-        {/* 3-Column Editorial Layout (Article reading page.jpg) */}
+        {/* 3-Column Editorial Layout */}
         <div className="grid gap-8 lg:grid-cols-12">
           {/* Left Sticky Controls */}
           <aside className="hidden lg:flex lg:col-span-1 flex-col items-center gap-3 sticky top-36 self-start">
@@ -283,7 +345,7 @@ export default function ArticleDetailPage() {
               className={`mt-2 flex h-10 w-10 items-center justify-center rounded-full border transition-colors ${
                 bookmarked
                   ? "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               <Bookmark className="h-4 w-4" aria-hidden="true" />
@@ -326,12 +388,20 @@ export default function ArticleDetailPage() {
 
               <div className="flex flex-wrap items-center justify-between gap-4 border-y border-[var(--border-subtle)] py-4">
                 <div className="flex items-center gap-3">
-                  <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[var(--brand-primary)] text-xs font-bold text-white">
-                    {article.authorName
-                      .split(" ")
-                      .map((w) => w[0])
-                      .join("")
-                      .slice(0, 2)}
+                  <span className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--brand-primary)] text-xs font-bold text-white ring-2 ring-[var(--border-subtle)]">
+                    {authorCreator?.avatarUrl ? (
+                      <img
+                        src={authorCreator.avatarUrl}
+                        alt={article.authorName}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      article.authorName
+                        .split(" ")
+                        .map((w) => w[0])
+                        .join("")
+                        .slice(0, 2)
+                    )}
                   </span>
                   <div>
                     <p className="text-sm font-bold text-[var(--text-primary)]">
@@ -352,23 +422,89 @@ export default function ArticleDetailPage() {
                   {followingAuthor ? "Following Creator" : "Follow Creator"}
                 </Button>
               </div>
+
+              {/* Mobile Quick Actions */}
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 lg:hidden">
+                <button
+                  type="button"
+                  onClick={() => void handleToggleLike()}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]"
+                >
+                  <Heart
+                    className={`h-4 w-4 ${liked ? "text-[var(--brand-crimson)] fill-current" : ""}`}
+                    aria-hidden="true"
+                  />
+                  {Math.max(0, article.likes + likeDelta)}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleToggleBookmark()}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]"
+                >
+                  <Bookmark
+                    className={`h-4 w-4 ${bookmarked ? "text-[var(--brand-primary)] fill-current" : ""}`}
+                    aria-hidden="true"
+                  />
+                  {bookmarked ? "Saved" : "Save"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleShare}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]"
+                >
+                  {copied ? (
+                    <Check className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+                  ) : (
+                    <Share2 className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  {copied ? "Copied" : "Share"}
+                </button>
+              </div>
             </header>
 
-            {/* Featured Media */}
-            <figure className="overflow-hidden rounded-2xl border border-[var(--border-subtle)]">
-              <div
-                className={`aspect-[16/9] w-full bg-gradient-to-br ${article.accentGradient} p-6 flex items-end justify-between text-white`}
+            {/* Featured Hero Photograph */}
+            <figure className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm">
+              <button
+                type="button"
+                onClick={() => openLightboxByUrl(article.coverImage)}
+                aria-label="Inspect cover photograph in fullscreen"
+                className="group relative block w-full text-left"
               >
-                <span className="rounded-lg bg-black/40 px-3 py-1.5 text-xs font-medium backdrop-blur-xs">
-                  Editorial Cover · {article.categoryName}
+                <EditorialImage
+                  src={article.coverImage}
+                  alt={article.coverCaption ?? article.title}
+                  fallbackGradient={article.accentGradient}
+                  priority
+                  className="aspect-[16/9] w-full flex items-end justify-between p-4 sm:p-5 text-white"
+                  imgClassName="transition-transform duration-700 ease-out group-hover:scale-[1.03]"
+                >
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
+                  <div className="relative z-10 flex w-full items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-black/50 px-3 py-1.5 text-xs font-medium backdrop-blur-xs">
+                      <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                      Editorial Cover · {article.categoryName}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-black/55 px-3 py-1 text-xs font-semibold text-white backdrop-blur-xs group-hover:bg-black/80 transition-colors">
+                      <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      {lightboxImages.length > 1
+                        ? `View All ${lightboxImages.length} Photos`
+                        : "Expand Photo"}
+                    </span>
+                  </div>
+                </EditorialImage>
+              </button>
+              <figcaption className="flex flex-col gap-0.5 px-4 py-3 text-xs text-[var(--text-secondary)] sm:flex-row sm:items-center sm:justify-between">
+                <span>
+                  {article.coverCaption ??
+                    `TrendingLines Visual Desk — ${article.title}`}
                 </span>
-              </div>
-              <figcaption className="bg-[var(--bg-surface)] px-4 py-2.5 text-xs text-[var(--text-muted)]">
-                TrendingLines Visual Desk — Canonical edition ({article.slug})
+                <span className="shrink-0 text-[11px] text-[var(--text-muted)]">
+                  {article.coverCredit ?? `Edition (${article.slug})`}
+                </span>
               </figcaption>
             </figure>
 
-            {/* Sanitized Structured Article Content */}
+            {/* Sanitized Structured Article Content + Inline Figures + Photo Gallery */}
             <div
               className={`prose dark:prose-invert max-w-[68ch] ${proseSizeClass} text-[var(--text-primary)]`}
             >
@@ -390,6 +526,52 @@ export default function ArticleDetailPage() {
                       <p>{section.quote}</p>
                     </blockquote>
                   )}
+                  {section.image && (
+                    <figure className="not-prose my-7 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                      <button
+                        type="button"
+                        onClick={() => openLightboxByUrl(section.image!.url)}
+                        aria-label={`Expand inline photograph: ${section.image.caption}`}
+                        className="group relative block w-full text-left"
+                      >
+                        <EditorialImage
+                          src={section.image.url}
+                          alt={section.image.caption}
+                          fallbackGradient={article.accentGradient}
+                          className="aspect-[16/10] w-full"
+                          imgClassName="transition-transform duration-500 group-hover:scale-[1.03]"
+                        >
+                          <div className="pointer-events-none absolute top-3 right-3 z-10 inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-semibold text-white opacity-0 backdrop-blur-xs transition-opacity group-hover:opacity-100">
+                            <Maximize2 className="h-3 w-3" aria-hidden="true" />
+                            Zoom
+                          </div>
+                        </EditorialImage>
+                      </button>
+                      <figcaption className="flex flex-col gap-0.5 px-4 py-2.5 text-xs text-[var(--text-secondary)] sm:flex-row sm:items-center sm:justify-between">
+                        <span>{section.image.caption}</span>
+                        {section.image.credit && (
+                          <span className="shrink-0 text-[11px] text-[var(--text-muted)]">
+                            {section.image.credit}
+                          </span>
+                        )}
+                      </figcaption>
+                    </figure>
+                  )}
+
+                  {idx === galleryPositionIdx &&
+                    article.gallery &&
+                    article.gallery.length > 1 && (
+                      <ArticlePhotoGallery
+                        images={article.gallery}
+                        title={article.title}
+                        categoryName={article.categoryName}
+                        onOpenLightbox={(galleryIdx) => {
+                          const target = article.gallery?.[galleryIdx];
+                          if (target) openLightboxByUrl(target.url);
+                        }}
+                      />
+                    )}
+
                   {idx === 0 && (
                     <div className="not-prose my-6">
                       <AdSlot
@@ -556,10 +738,14 @@ export default function ArticleDetailPage() {
                   <Link
                     key={item.id}
                     href={`/articles/${item.categorySlug}/${item.slug}`}
-                    className="group flex items-start gap-3 rounded-lg p-1.5 hover:bg-[var(--bg-surface-muted)]"
+                    className="group flex items-start gap-3 rounded-lg p-1.5 hover:bg-[var(--bg-surface-muted)] transition-colors"
                   >
-                    <div
-                      className={`h-14 w-16 shrink-0 rounded-lg bg-gradient-to-br ${item.accentGradient}`}
+                    <EditorialImage
+                      src={item.coverImage}
+                      alt={item.title}
+                      fallbackGradient={item.accentGradient}
+                      className="h-16 w-20 shrink-0 rounded-lg"
+                      imgClassName="transition-transform duration-500 group-hover:scale-105"
                     />
                     <div className="min-w-0">
                       <span className="text-[10px] font-bold tracking-wider text-[var(--brand-crimson)] uppercase">

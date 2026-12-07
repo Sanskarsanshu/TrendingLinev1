@@ -33,6 +33,14 @@ export interface CreatorFixture {
   followers: number;
   categories: string[];
   initials: string;
+  avatarUrl?: string;
+}
+
+export interface ArticleImageItem {
+  url: string;
+  caption: string;
+  credit?: string;
+  label?: string;
 }
 
 export interface ArticleFixture {
@@ -57,11 +65,16 @@ export interface ArticleFixture {
   sponsorName?: string;
   tags: string[];
   accentGradient: string;
+  coverImage: string;
+  coverCaption?: string;
+  coverCredit?: string;
+  gallery?: ArticleImageItem[];
   sections: {
     heading?: string;
     paragraphs: string[];
     bullets?: string[];
     quote?: string;
+    image?: ArticleImageItem;
   }[];
 }
 
@@ -225,6 +238,8 @@ export const CREATORS: CreatorFixture[] = [
     followers: 12450,
     categories: ["Technology", "Science"],
     initials: "TS",
+    avatarUrl:
+      "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=240&q=80",
   },
   {
     id: "cr-meera",
@@ -235,6 +250,8 @@ export const CREATORS: CreatorFixture[] = [
     followers: 9810,
     categories: ["Business", "World"],
     initials: "MN",
+    avatarUrl:
+      "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=240&q=80",
   },
   {
     id: "cr-arjun",
@@ -245,6 +262,8 @@ export const CREATORS: CreatorFixture[] = [
     followers: 7340,
     categories: ["Politics", "Health"],
     initials: "AK",
+    avatarUrl:
+      "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=240&q=80",
   },
 ];
 
@@ -298,12 +317,49 @@ export const ARTICLES: ArticleFixture[] = [
     isBreaking: true,
     tags: ["Climate", "Infrastructure", "Energy", "Policy"],
     accentGradient: "from-[#0b192c] via-[#132e57] to-[#175a67]",
+    coverImage:
+      "https://images.unsplash.com/photo-1509391366360-2e959784a276?auto=format&fit=crop&w=1600&q=85",
+    coverCaption:
+      "Utility-scale photovoltaic arrays feeding newly synchronized regional balancing corridors.",
+    coverCredit: "TrendingLines Visual Desk / Geneva Summit Dispatch",
+    gallery: [
+      {
+        url: "https://images.unsplash.com/photo-1509391366360-2e959784a276?auto=format&fit=crop&w=1600&q=85",
+        label: "Solar Array Corridor",
+        caption: "Utility-scale photovoltaic arrays feeding regional balancing corridors.",
+        credit: "Geneva Energy Visual Desk",
+      },
+      {
+        url: "https://images.unsplash.com/photo-1466611653911-95081537e5b7?auto=format&fit=crop&w=1400&q=85",
+        label: "Offshore Wind Dispatch",
+        caption: "Offshore and coastal wind turbines integrated under cross-border dispatch rules.",
+        credit: "North Sea Telemetry Pool",
+      },
+      {
+        url: "https://images.unsplash.com/photo-1473341304170-971dccb5ac1e?auto=format&fit=crop&w=1400&q=85",
+        label: "HVDC Interconnectors",
+        caption: "High-voltage interconnector corridors linking neighboring grid zones.",
+        credit: "ASEAN Infrastructure Review",
+      },
+      {
+        url: "https://images.unsplash.com/photo-1532601224476-15c79f2f7a51?auto=format&fit=crop&w=1400&q=85",
+        label: "Grid Stabilization",
+        caption: "Clean transmission infrastructure engineered for evening peak stability.",
+        credit: "TrendingLines Field Archive",
+      },
+    ],
     sections: [
       {
         paragraphs: [
           "Energy ministers and sovereign development banks concluded three days of negotiations in Geneva with a binding framework to finance cross-border high-voltage interconnectors across South Asia, Europe, and ASEAN corridors.",
           "Unlike earlier non-binding pledges, the compact ties concessional capital directly to quarterly grid curtailment reductions and open telemetry reporting.",
         ],
+        image: {
+          url: "https://images.unsplash.com/photo-1466611653911-95081537e5b7?auto=format&fit=crop&w=1400&q=85",
+          caption:
+            "Coastal wind generation parks will share dynamic reserve capacity across borders under the Geneva compact.",
+          credit: "TrendingLines Energy Desk",
+        },
       },
       {
         heading: "A Regional Focus on Grid Resilience",
@@ -348,11 +404,48 @@ export const ARTICLES: ArticleFixture[] = [
     isBreaking: true,
     tags: ["AI", "Infrastructure", "Cloud", "Compilers"],
     accentGradient: "from-[#0f172a] via-[#1e3a8a] to-[#0284c7]",
+    coverImage:
+      "https://images.unsplash.com/photo-1558494949-ef010cbdcc31?auto=format&fit=crop&w=1600&q=85",
+    coverCaption:
+      "High-density sovereign compute racks inside a regional low-latency inference colocation hall.",
+    coverCredit: "Tech by Sanskar / Compute Infrastructure Desk",
+    gallery: [
+      {
+        url: "https://images.unsplash.com/photo-1558494949-ef010cbdcc31?auto=format&fit=crop&w=1600&q=85",
+        label: "Sovereign Racks",
+        caption: "Regional sovereign compute clusters running quantized FP8 inference.",
+        credit: "Compute Systems Lab",
+      },
+      {
+        url: "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=1400&q=85",
+        label: "Silicon Interconnect",
+        caption: "Custom silicon interconnects reducing memory-bandwidth bottlenecks.",
+        credit: "Hardware Benchmark Pool",
+      },
+      {
+        url: "https://images.unsplash.com/photo-1597852074816-d933c7d2b988?auto=format&fit=crop&w=1400&q=85",
+        label: "Edge Colocation",
+        caption: "Thermal-managed inference blades inside low-PUE edge facilities.",
+        credit: "Cloud Telemetry Archive",
+      },
+      {
+        url: "https://images.unsplash.com/photo-1620712943543-bcc4688e7485?auto=format&fit=crop&w=1400&q=85",
+        label: "Retrieval Architecture",
+        caption: "Deterministic retrieval pipelines paired with compact domain models.",
+        credit: "TrendingLines Tech Desk",
+      },
+    ],
     sections: [
       {
         paragraphs: [
           "Over the past eighteen months, hardware utilization—not raw parameter count—has dictated real-world AI unit economics. Teams running structured domain workloads increasingly pair compact 7B–14B models with deterministic retrieval pipelines.",
         ],
+        image: {
+          url: "https://images.unsplash.com/photo-1518770660439-4636190af475?auto=format&fit=crop&w=1400&q=85",
+          caption:
+            "Memory-bandwidth efficiency and FP8 kernel fusion have emerged as the primary levers behind sub-50ms inference.",
+          credit: "Tech by Sanskar",
+        },
       },
       {
         heading: "Latency, Compliance, and Cost Discipline",
@@ -364,6 +457,8 @@ export const ARTICLES: ArticleFixture[] = [
           "Sub-45ms time-to-first-token on regional edge clusters",
           "Full cryptographic request logging for regulated industries",
         ],
+        quote:
+          "The winning inference architecture in 2027 isn't the largest cluster—it's the one closest to verified domain memory.",
       },
     ],
   },
@@ -388,10 +483,46 @@ export const ARTICLES: ArticleFixture[] = [
     isFeatured: true,
     tags: ["Fintech", "Banking", "Trade", "Markets"],
     accentGradient: "from-[#175a67] via-[#0f454f] to-[#0b192c]",
+    coverImage:
+      "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=1600&q=85",
+    coverCaption:
+      "Financial clearing hubs across Asia-Pacific are linking domestic fast-payment networks directly.",
+    coverCredit: "TrendingLines Markets Desk",
+    gallery: [
+      {
+        url: "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=1600&q=85",
+        label: "Clearing District",
+        caption: "Asia-Pacific clearing centers participating in multilateral rail pilots.",
+        credit: "Markets Desk",
+      },
+      {
+        url: "https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?auto=format&fit=crop&w=1400&q=85",
+        label: "FX Liquidity Desk",
+        caption: "Real-time FX liquidity routing and automated treasury telemetry.",
+        credit: "Treasury Systems Pool",
+      },
+      {
+        url: "https://images.unsplash.com/photo-1526304640581-d334cdbbf45e?auto=format&fit=crop&w=1400&q=85",
+        label: "Settlement Corridor",
+        caption: "Cross-border settlement corridors compressing T+2 delays into seconds.",
+        credit: "Global Trade Monitor",
+      },
+    ],
     sections: [
       {
         paragraphs: [
           "Cross-border B2B invoices have long suffered from opaque correspondent fees and T+2 settlement windows. The newly piloted multilateral switch links domestic fast-payment networks under unified ISO 20022 messaging.",
+        ],
+        image: {
+          url: "https://images.unsplash.com/photo-1611974789855-9c2a0a7236a3?auto=format&fit=crop&w=1400&q=85",
+          caption: "Treasury desks observed instant FX quote locks across participating corridors.",
+          credit: "Markets Visual Desk",
+        },
+      },
+      {
+        heading: "ISO 20022 & Treasury Transparency",
+        paragraphs: [
+          "By standardizing remittance metadata and atomic FX escrow legs, mid-market exporters gain predictable working-capital finality without multi-hop intermediary deductions.",
         ],
       },
     ],
@@ -418,11 +549,41 @@ export const ARTICLES: ArticleFixture[] = [
     isBreaking: true,
     tags: ["Regulation", "Privacy", "DPDPA", "Media"],
     accentGradient: "from-[#7f1d1d] via-[#c81e2b] to-[#0b192c]",
+    coverImage:
+      "https://images.unsplash.com/photo-1541872703-74c5e44368f9?auto=format&fit=crop&w=1600&q=85",
+    coverCaption:
+      "Civic oversight hearings reviewed mandatory provenance labeling and editorial independence protections.",
+    coverCredit: "TrendingLines Civic Bureau",
+    gallery: [
+      {
+        url: "https://images.unsplash.com/photo-1541872703-74c5e44368f9?auto=format&fit=crop&w=1600&q=85",
+        label: "Committee Hall",
+        caption: "Parliamentary committee hearings on synthetic media provenance.",
+        credit: "Civic Bureau",
+      },
+      {
+        url: "https://images.unsplash.com/photo-1529107386315-e1a2ed48a620?auto=format&fit=crop&w=1400&q=85",
+        label: "Legislative Review",
+        caption: "Legislative review of platform audit trails and editorial safeguards.",
+        credit: "Policy Desk",
+      },
+      {
+        url: "https://images.unsplash.com/photo-1555848962-6e79363ec58f?auto=format&fit=crop&w=1400&q=85",
+        label: "Public Briefing",
+        caption: "Public consultation chambers examining recommendation transparency.",
+        credit: "Press Gallery",
+      },
+    ],
     sections: [
       {
         paragraphs: [
           "The committee's revised draft separates commercial ad networks from independent editorial journalism while requiring verifiable audit trails for automated moderation decisions.",
         ],
+        image: {
+          url: "https://images.unsplash.com/photo-1529107386315-e1a2ed48a620?auto=format&fit=crop&w=1400&q=85",
+          caption: "Lawmakers adopted explicit safeguards distinguishing sponsored placements from newsroom reporting.",
+          credit: "Policy & Civic Desk",
+        },
       },
     ],
   },
@@ -446,11 +607,41 @@ export const ARTICLES: ArticleFixture[] = [
     commentsCount: 19,
     tags: ["Public Health", "Biotech", "Diagnostics"],
     accentGradient: "from-[#14532d] via-[#15803d] to-[#175a67]",
+    coverImage:
+      "https://images.unsplash.com/photo-1579154204601-01588f351e67?auto=format&fit=crop&w=1600&q=85",
+    coverCaption:
+      "District diagnostic teams validating rapid point-of-care isothermal assay cartridges.",
+    coverCredit: "TrendingLines Health Desk",
+    gallery: [
+      {
+        url: "https://images.unsplash.com/photo-1579154204601-01588f351e67?auto=format&fit=crop&w=1600&q=85",
+        label: "Assay Validation",
+        caption: "Portable isothermal diagnostic assays deployed across district clinics.",
+        credit: "Public Health Archive",
+      },
+      {
+        url: "https://images.unsplash.com/photo-1582719471384-894fbb16e074?auto=format&fit=crop&w=1400&q=85",
+        label: "Microscopy Check",
+        caption: "Rapid sample verification achieving 97% concordance with central labs.",
+        credit: "District Health Study",
+      },
+      {
+        url: "https://images.unsplash.com/photo-1576091160550-2173dba999ef?auto=format&fit=crop&w=1400&q=85",
+        label: "Clinical Follow-up",
+        caption: "Same-day digital results streamlining clinical follow-up.",
+        credit: "Primary Care Network",
+      },
+    ],
     sections: [
       {
         paragraphs: [
           "Clinicians reported that same-day diagnostic confirmation sharply reduced patient drop-off between initial screening and follow-up treatment.",
         ],
+        image: {
+          url: "https://images.unsplash.com/photo-1582719471384-894fbb16e074?auto=format&fit=crop&w=1400&q=85",
+          caption: "Field units achieved reference-grade accuracy inside solar-buffered clinics.",
+          credit: "TrendingLines Health Desk",
+        },
       },
     ],
   },
@@ -474,11 +665,41 @@ export const ARTICLES: ArticleFixture[] = [
     commentsCount: 28,
     tags: ["Materials", "Energy Storage", "Research"],
     accentGradient: "from-[#3b0764] via-[#6d28d9] to-[#132e57]",
+    coverImage:
+      "https://images.unsplash.com/photo-1532187863486-abf9dbad1b69?auto=format&fit=crop&w=1600&q=85",
+    coverCaption:
+      "Composite electrolyte formulation tested under prolonged ambient fast-charge cycling.",
+    coverCredit: "TrendingLines Science Desk",
+    gallery: [
+      {
+        url: "https://images.unsplash.com/photo-1532187863486-abf9dbad1b69?auto=format&fit=crop&w=1600&q=85",
+        label: "Separator Synthesis",
+        caption: "Ceramic-polymer separator synthesis in controlled materials labs.",
+        credit: "Electrochemistry Review",
+      },
+      {
+        url: "https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?auto=format&fit=crop&w=1400&q=85",
+        label: "Endurance Rig",
+        caption: "Electrochemical cycling test rigs logging 2,000 fast-charge cycles.",
+        credit: "Battery Materials Consortium",
+      },
+      {
+        url: "https://images.unsplash.com/photo-1507413245164-6160d8298b31?auto=format&fit=crop&w=1400&q=85",
+        label: "Interface Analysis",
+        caption: "Microstructure analysis confirming dendrite suppression at ambient temperature.",
+        credit: "Science Visual Desk",
+      },
+    ],
     sections: [
       {
         paragraphs: [
           "By grading ion conductivity across the cathode interface, researchers eliminated micro-cracking during rapid thermal cycling.",
         ],
+        image: {
+          url: "https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?auto=format&fit=crop&w=1400&q=85",
+          caption: "Automated endurance test benches tracked cell impedance over 2,000 cycles.",
+          credit: "Science Visual Desk",
+        },
       },
     ],
   },
@@ -502,11 +723,41 @@ export const ARTICLES: ArticleFixture[] = [
     commentsCount: 14,
     tags: ["Architecture", "Design", "Cities"],
     accentGradient: "from-[#78350f] via-[#b45309] to-[#2b3a30]",
+    coverImage:
+      "https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1600&q=85",
+    coverCaption:
+      "Multi-level timber reading galleries flood dense urban civic rooms with indirect daylight.",
+    coverCredit: "TrendingLines Architecture & Culture",
+    gallery: [
+      {
+        url: "https://images.unsplash.com/photo-1507842217343-583bb7270b66?auto=format&fit=crop&w=1600&q=85",
+        label: "Daylight Gallery",
+        caption: "Daylit civic reading rooms framed by cross-laminated timber.",
+        credit: "Civic Design Archive",
+      },
+      {
+        url: "https://images.unsplash.com/photo-1521587760476-6c12a4b040da?auto=format&fit=crop&w=1400&q=85",
+        label: "Acoustic Alcoves",
+        caption: "Modular acoustic bays converting smoothly into neighborhood halls.",
+        credit: "Urban Library Commons",
+      },
+      {
+        url: "https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=1400&q=85",
+        label: "Timber Atrium",
+        caption: "Warm natural interiors cutting embodied carbon by over 45%.",
+        credit: "TrendingLines Culture Desk",
+      },
+    ],
     sections: [
       {
         paragraphs: [
           "Natural clerestory ventilation and cross-laminated timber beams cut embodied carbon by more than 45% compared with cast concrete shells.",
         ],
+        image: {
+          url: "https://images.unsplash.com/photo-1521587760476-6c12a4b040da?auto=format&fit=crop&w=1400&q=85",
+          caption: "Acoustic timber bays adapt from quiet daytime study rooms into evening lectures.",
+          credit: "Architecture Visual Desk",
+        },
       },
     ],
   },
