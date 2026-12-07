@@ -1,0 +1,1025 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from "@nestjs/common";
+import type { UserRole } from "@trendinglines/shared-types";
+import { createHash, randomUUID } from "node:crypto";
+import jwt, { type SignOptions } from "jsonwebtoken";
+import { AuditService } from "../audit/audit.service";
+import { PasswordService } from "../common/crypto/password.service";
+import { TotpService } from "../common/crypto/totp.service";
+import { loadEnv } from "../config/env";
+import { PrismaService } from "../prisma/prisma.service";
+import type {
+  AcceptAuditorInviteDto,
+  ForgotPasswordDto,
+  LoginDto,
+  MfaVerifyDto,
+  RegisterDto,
+  ResetPasswordDto,
+  VerifyEmailDto,
+} from "./auth.dto";
+
+export const REFRESH_COOKIE_NAME = "tl_refresh";
+
+export interface RequestMetadata {
+  ip?: string | null;
+  userAgent?: string | null;
+}
+
+export interface SessionTokensResult {
+  accessToken: string;
+  refreshToken: string;
+  csrfToken: string;
+  refreshExpiresAt: Date;
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    role: UserRole;
+    mustChangePassword: boolean;
+    mfaEnabled: boolean;
+  };
+}
+
+@Injectable()
+export class AuthService {
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(PasswordService) private readonly passwordService: PasswordService,
+    @Inject(TotpService) private readonly totpService: TotpService,
+    @Inject(AuditService) private readonly auditService: AuditService,
+  ) {}
+
+  async registerReader(dto: RegisterDto, meta: RequestMetadata) {
+    const email = this.passwordService.normalizeEmail(dto.email);
+    const emailHash = this.passwordService.sha256Hex(email);
+
+    const activeBan = await this.prisma.userBan.findUnique({
+      where: { restrictedEmailHash: emailHash },
+    });
+    if (activeBan && activeBan.liftedAt === null) {
+      throw new ForbiddenException({
+        code: "EMAIL_RESTRICTED",
+        message: "This email address cannot be used to register an account.",
+      });
+    }
+
+    const existing = await this.prisma.user.findUnique({ where: { email } });
+    if (existing) {
+      throw new ConflictException({
+        code: "EMAIL_ALREADY_REGISTERED",
+        message: "An account with this email already exists.",
+      });
+    }
+
+    const passwordHash = await this.passwordService.hashPassword(dto.password);
+    const rawVerifyToken = this.passwordService.generateSecureToken(32);
+    const tokenHash = this.passwordService.sha256Hex(rawVerifyToken);
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+    const user = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          name: dto.name,
+          email,
+          passwordHash,
+          role: "READER",
+          status: "PENDING_VERIFICATION",
+        },
+      });
+      await tx.emailVerificationToken.create({
+        data: {
+          userId: created.id,
+          tokenHash,
+          expiresAt,
+        },
+      });
+      return created;
+    });
+
+    await this.auditService.record({
+      actorId: user.id,
+      action: "READER_REGISTERED",
+      entityType: "User",
+      entityId: user.id,
+      ip: meta.ip,
+    });
+
+    const env = loadEnv();
+    return {
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        status: user.status,
+      },
+      verificationQueued: true,
+      ...(env.NODE_ENV === "test" ? { devVerificationToken: rawVerifyToken } : {}),
+    };
+  }
+
+  async verifyEmail(dto: VerifyEmailDto, meta: RequestMetadata) {
+    const tokenHash = this.passwordService.sha256Hex(dto.token);
+    const record = await this.prisma.emailVerificationToken.findUnique({
+      where: { tokenHash },
+      include: { user: true },
+    });
+
+    if (
+      !record ||
+      record.usedAt !== null ||
+      record.expiresAt <= new Date()
+    ) {
+      throw new BadRequestException({
+        code: "INVALID_VERIFICATION_TOKEN",
+        message: "Verification token is invalid or expired.",
+      });
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.emailVerificationToken.update({
+        where: { id: record.id },
+        data: { usedAt: new Date() },
+      });
+      await tx.user.update({
+        where: { id: record.userId },
+        data: {
+          status: "ACTIVE",
+          emailVerifiedAt: new Date(),
+        },
+      });
+    });
+
+    await this.auditService.record({
+      actorId: record.userId,
+      action: "EMAIL_VERIFIED",
+      entityType: "User",
+      entityId: record.userId,
+      ip: meta.ip,
+    });
+
+    return { verified: true };
+  }
+
+  async login(dto: LoginDto, meta: RequestMetadata): Promise<SessionTokensResult> {
+    const email = this.passwordService.normalizeEmail(dto.email);
+    const ipHash = meta.ip ? this.passwordService.sha256Hex(meta.ip) : null;
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+      include: { mfaMethods: true },
+    });
+
+    if (!user || !user.passwordHash) {
+      await this.prisma.loginAttempt.create({
+        data: {
+          userId: user?.id ?? null,
+          email,
+          ipHash,
+          success: false,
+          reason: "INVALID_CREDENTIALS",
+        },
+      });
+      throw new UnauthorizedException({
+        code: "INVALID_CREDENTIALS",
+        message: "Invalid email or password.",
+      });
+    }
+
+    const validPassword = await this.passwordService.verifyPassword(
+      user.passwordHash,
+      dto.password,
+    );
+    if (!validPassword) {
+      await this.prisma.loginAttempt.create({
+        data: {
+          userId: user.id,
+          email,
+          ipHash,
+          success: false,
+          reason: "INVALID_PASSWORD",
+        },
+      });
+      throw new UnauthorizedException({
+        code: "INVALID_CREDENTIALS",
+        message: "Invalid email or password.",
+      });
+    }
+
+    if (user.status !== "ACTIVE" || user.deletedAt !== null) {
+      await this.prisma.loginAttempt.create({
+        data: {
+          userId: user.id,
+          email,
+          ipHash,
+          success: false,
+          reason: `ACCOUNT_${user.status}`,
+        },
+      });
+      throw new ForbiddenException({
+        code: "ACCOUNT_NOT_ACTIVE",
+        message: "Your account is not active. Verify your email or contact support.",
+      });
+    }
+
+    let mfaVerified = false;
+    if (user.mfaEnabled) {
+      const mfaCode = dto.mfaCode?.trim();
+      if (!mfaCode) {
+        throw new UnauthorizedException({
+          code: "MFA_CODE_REQUIRED",
+          message: "A valid 6-digit MFA code or recovery code is required.",
+        });
+      }
+      mfaVerified = await this.verifyUserMfaCode(user.id, mfaCode);
+      if (!mfaVerified) {
+        await this.prisma.loginAttempt.create({
+          data: {
+            userId: user.id,
+            email,
+            ipHash,
+            success: false,
+            reason: "INVALID_MFA_CODE",
+          },
+        });
+        throw new UnauthorizedException({
+          code: "INVALID_MFA_CODE",
+          message: "Invalid MFA verification code.",
+        });
+      }
+    }
+
+    await this.prisma.loginAttempt.create({
+      data: {
+        userId: user.id,
+        email,
+        ipHash,
+        success: true,
+      },
+    });
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { lastLoginAt: new Date() },
+    });
+
+    return this.createSessionWithTokens(
+      {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role as UserRole,
+        mustChangePassword: user.mustChangePassword,
+        mfaEnabled: user.mfaEnabled,
+      },
+      mfaVerified,
+      meta,
+    );
+  }
+
+  async refreshSession(
+    rawRefreshToken: string | undefined,
+    meta: RequestMetadata,
+  ): Promise<SessionTokensResult> {
+    if (!rawRefreshToken) {
+      throw new UnauthorizedException({
+        code: "MISSING_REFRESH_TOKEN",
+        message: "Refresh token cookie is missing.",
+      });
+    }
+
+    const tokenHash = this.passwordService.sha256Hex(rawRefreshToken);
+    const existing = await this.prisma.refreshToken.findUnique({
+      where: { tokenHash },
+      include: {
+        session: {
+          include: { user: true },
+        },
+      },
+    });
+
+    if (!existing) {
+      throw new UnauthorizedException({
+        code: "INVALID_REFRESH_TOKEN",
+        message: "Refresh token is invalid.",
+      });
+    }
+
+    // Reuse detection: if already consumed or revoked, revoke the entire family & session
+    if (existing.usedAt !== null || existing.revokedAt !== null) {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.refreshToken.updateMany({
+          where: { familyId: existing.familyId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        await tx.session.update({
+          where: { id: existing.sessionId },
+          data: { revokedAt: new Date() },
+        });
+      });
+
+      await this.auditService.record({
+        actorId: existing.session.userId,
+        action: "REFRESH_TOKEN_REUSE_DETECTED",
+        entityType: "Session",
+        entityId: existing.sessionId,
+        metadata: { familyId: existing.familyId },
+        ip: meta.ip,
+      });
+
+      throw new UnauthorizedException({
+        code: "REFRESH_TOKEN_REUSE_DETECTED",
+        message: "Refresh token reuse detected. Session family has been revoked.",
+      });
+    }
+
+    if (
+      existing.expiresAt <= new Date() ||
+      existing.session.revokedAt !== null ||
+      existing.session.expiresAt <= new Date()
+    ) {
+      throw new UnauthorizedException({
+        code: "REFRESH_TOKEN_EXPIRED",
+        message: "Refresh session has expired.",
+      });
+    }
+
+    const user = existing.session.user;
+    if (user.status !== "ACTIVE" || user.deletedAt !== null) {
+      throw new UnauthorizedException({
+        code: "ACCOUNT_INACTIVE",
+        message: "Account is no longer active.",
+      });
+    }
+
+    const env = loadEnv();
+    const newRawRefresh = this.passwordService.generateSecureToken(48);
+    const newRefreshHash = this.passwordService.sha256Hex(newRawRefresh);
+    const refreshExpiresAt = new Date(
+      Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
+    );
+
+    const newRecord = await this.prisma.$transaction(async (tx) => {
+      const nextToken = await tx.refreshToken.create({
+        data: {
+          sessionId: existing.sessionId,
+          tokenHash: newRefreshHash,
+          familyId: existing.familyId,
+          expiresAt: refreshExpiresAt,
+        },
+      });
+      await tx.refreshToken.update({
+        where: { id: existing.id },
+        data: {
+          usedAt: new Date(),
+          replacedByTokenId: nextToken.id,
+        },
+      });
+      await tx.session.update({
+        where: { id: existing.sessionId },
+        data: { lastUsedAt: new Date() },
+      });
+      return nextToken;
+    });
+
+    const accessToken = this.signAccessToken({
+      userId: user.id,
+      role: user.role as UserRole,
+      sessionId: existing.sessionId,
+      mfaVerified: user.mfaEnabled,
+      jti: newRecord.id,
+    });
+
+    return {
+      accessToken,
+      refreshToken: newRawRefresh,
+      csrfToken: this.passwordService.generateSecureToken(24),
+      refreshExpiresAt,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role as UserRole,
+        mustChangePassword: user.mustChangePassword,
+        mfaEnabled: user.mfaEnabled,
+      },
+    };
+  }
+
+  async logoutSession(sessionId: string, actorId: string, meta: RequestMetadata) {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.session.update({
+        where: { id: sessionId },
+        data: { revokedAt: new Date() },
+      });
+      await tx.refreshToken.updateMany({
+        where: { sessionId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    });
+
+    await this.auditService.record({
+      actorId,
+      action: "SESSION_LOGOUT",
+      entityType: "Session",
+      entityId: sessionId,
+      ip: meta.ip,
+    });
+
+    return { loggedOut: true };
+  }
+
+  async logoutAllSessions(userId: string, meta: RequestMetadata) {
+    const activeSessions = await this.prisma.session.findMany({
+      where: { userId, revokedAt: null },
+      select: { id: true },
+    });
+    const sessionIds = activeSessions.map((s: { id: string }) => s.id);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.session.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      if (sessionIds.length > 0) {
+        await tx.refreshToken.updateMany({
+          where: { sessionId: { in: sessionIds }, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+    });
+
+    await this.auditService.record({
+      actorId: userId,
+      action: "ALL_SESSIONS_REVOKED",
+      entityType: "User",
+      entityId: userId,
+      ip: meta.ip,
+    });
+
+    return { revokedCount: sessionIds.length };
+  }
+
+  async getMe(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: {
+        auditorPermissions: true,
+        auditorCategoryAssignments: { include: { category: true } },
+        oauthAccounts: { select: { provider: true, providerEmail: true } },
+      },
+    });
+    if (!user) {
+      throw new UnauthorizedException({
+        code: "USER_NOT_FOUND",
+        message: "Authenticated user not found.",
+      });
+    }
+
+    return {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      status: user.status,
+      designation: user.designation,
+      profileImageUrl: user.profileImageUrl,
+      mfaEnabled: user.mfaEnabled,
+      mustChangePassword: user.mustChangePassword,
+      permissions: user.auditorPermissions.map(
+        (p: { permission: string }) => p.permission,
+      ),
+      assignedCategories: user.auditorCategoryAssignments.map((a) => ({
+        id: a.category.id,
+        name: a.category.name,
+        slug: a.category.slug,
+      })),
+      oauthAccounts: user.oauthAccounts,
+    };
+  }
+
+  async forgotPassword(dto: ForgotPasswordDto) {
+    const email = this.passwordService.normalizeEmail(dto.email);
+    const user = await this.prisma.user.findUnique({ where: { email } });
+
+    if (user && user.status === "ACTIVE" && user.deletedAt === null) {
+      const rawToken = this.passwordService.generateSecureToken(32);
+      const tokenHash = this.passwordService.sha256Hex(rawToken);
+      await this.prisma.passwordResetToken.create({
+        data: {
+          userId: user.id,
+          tokenHash,
+          purpose: "RESET",
+          expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+        },
+      });
+    }
+
+    return {
+      message: "If an eligible account exists, a password reset link has been queued.",
+    };
+  }
+
+  async resetPassword(dto: ResetPasswordDto, meta: RequestMetadata) {
+    const tokenHash = this.passwordService.sha256Hex(dto.token);
+    const record = await this.prisma.passwordResetToken.findUnique({
+      where: { tokenHash },
+    });
+
+    if (
+      !record ||
+      record.purpose !== "RESET" ||
+      record.usedAt !== null ||
+      record.expiresAt <= new Date()
+    ) {
+      throw new BadRequestException({
+        code: "INVALID_RESET_TOKEN",
+        message: "Password reset token is invalid or expired.",
+      });
+    }
+
+    const passwordHash = await this.passwordService.hashPassword(dto.newPassword);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.passwordResetToken.update({
+        where: { id: record.id },
+        data: { usedAt: new Date() },
+      });
+      await tx.user.update({
+        where: { id: record.userId },
+        data: { passwordHash, mustChangePassword: false },
+      });
+    });
+
+    await this.logoutAllSessions(record.userId, meta);
+    await this.auditService.record({
+      actorId: record.userId,
+      action: "PASSWORD_RESET_COMPLETED",
+      entityType: "User",
+      entityId: record.userId,
+      ip: meta.ip,
+    });
+
+    return { reset: true };
+  }
+
+  async acceptAuditorInvite(dto: AcceptAuditorInviteDto, meta: RequestMetadata) {
+    const tokenHash = this.passwordService.sha256Hex(dto.token);
+    const record = await this.prisma.passwordResetToken.findUnique({
+      where: { tokenHash },
+      include: { user: true },
+    });
+
+    if (
+      !record ||
+      record.purpose !== "INVITE" ||
+      record.usedAt !== null ||
+      record.expiresAt <= new Date() ||
+      record.user.role !== "AUDITOR"
+    ) {
+      throw new BadRequestException({
+        code: "INVALID_AUDITOR_INVITE",
+        message: "Auditor invitation token is invalid or expired.",
+      });
+    }
+
+    const passwordHash = await this.passwordService.hashPassword(dto.password);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.passwordResetToken.update({
+        where: { id: record.id },
+        data: { usedAt: new Date() },
+      });
+      await tx.user.update({
+        where: { id: record.userId },
+        data: {
+          passwordHash,
+          ...(dto.name ? { name: dto.name } : {}),
+          status: "ACTIVE",
+          emailVerifiedAt: new Date(),
+          mustChangePassword: false,
+        },
+      });
+    });
+
+    await this.auditService.record({
+      actorId: record.userId,
+      action: "AUDITOR_INVITE_ACCEPTED",
+      entityType: "User",
+      entityId: record.userId,
+      ip: meta.ip,
+    });
+
+    return { activated: true };
+  }
+
+  async setupMfa(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      throw new UnauthorizedException("User not found");
+    }
+
+    const env = loadEnv();
+    const secret = this.totpService.generateBase32Secret(20);
+    const encrypted = this.totpService.encryptSecret(secret, env.mfaKeyBuffer);
+    const { plainCodes, hashedCodes } = this.totpService.generateRecoveryCodes(10);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.mfaMethod.deleteMany({ where: { userId } });
+      await tx.mfaRecoveryCode.deleteMany({ where: { userId } });
+
+      await tx.mfaMethod.create({
+        data: {
+          userId,
+          type: "TOTP",
+          secretEncrypted: encrypted,
+        },
+      });
+      await tx.mfaRecoveryCode.createMany({
+        data: hashedCodes.map((codeHash) => ({ userId, codeHash })),
+      });
+    });
+
+    return {
+      otpauthUri: this.totpService.buildOtpAuthUri(user.email, secret),
+      manualKey: secret,
+      recoveryCodes: plainCodes,
+    };
+  }
+
+  async verifyAndEnableMfa(
+    userId: string,
+    sessionId: string,
+    dto: MfaVerifyDto,
+    meta: RequestMetadata,
+  ) {
+    const env = loadEnv();
+    const method = await this.prisma.mfaMethod.findFirst({
+      where: { userId, type: "TOTP" },
+    });
+    if (!method) {
+      throw new BadRequestException({
+        code: "MFA_NOT_INITIALIZED",
+        message: "Run MFA setup before verification.",
+      });
+    }
+
+    const secret = this.totpService.decryptSecret(
+      method.secretEncrypted,
+      env.mfaKeyBuffer,
+    );
+    if (!this.totpService.verifyCode(secret, dto.code)) {
+      throw new BadRequestException({
+        code: "INVALID_MFA_CODE",
+        message: "The provided 6-digit authenticator code is invalid.",
+      });
+    }
+
+    const user = await this.prisma.$transaction(async (tx) => {
+      await tx.mfaMethod.update({
+        where: { id: method.id },
+        data: { verifiedAt: new Date() },
+      });
+      return tx.user.update({
+        where: { id: userId },
+        data: { mfaEnabled: true },
+      });
+    });
+
+    await this.auditService.record({
+      actorId: userId,
+      action: "MFA_ENABLED",
+      entityType: "User",
+      entityId: userId,
+      ip: meta.ip,
+    });
+
+    const accessToken = this.signAccessToken({
+      userId: user.id,
+      role: user.role as UserRole,
+      sessionId,
+      mfaVerified: true,
+    });
+
+    return { mfaEnabled: true, accessToken };
+  }
+
+  startGoogleOAuth(): {
+    authorizationUrl: string;
+    state: string;
+    nonce: string;
+    codeVerifier: string;
+  } {
+    const env = loadEnv();
+    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+      throw new ServiceUnavailableException({
+        code: "OAUTH_NOT_CONFIGURED",
+        message: "Google OAuth credentials are not configured on this server.",
+      });
+    }
+
+    const state = this.passwordService.generateSecureToken(24);
+    const nonce = this.passwordService.generateSecureToken(24);
+    const codeVerifier = this.passwordService.generateSecureToken(48);
+    const codeChallenge = createHash("sha256")
+      .update(codeVerifier)
+      .digest("base64url");
+
+    const params = new URLSearchParams({
+      client_id: env.GOOGLE_CLIENT_ID,
+      redirect_uri: env.GOOGLE_CALLBACK_URL,
+      response_type: "code",
+      scope: "openid email profile",
+      state,
+      nonce,
+      code_challenge: codeChallenge,
+      code_challenge_method: "S256",
+      access_type: "online",
+      prompt: "select_account",
+    });
+
+    return {
+      authorizationUrl: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
+      state,
+      nonce,
+      codeVerifier,
+    };
+  }
+
+  async completeGoogleOAuth(
+    params: {
+      code: string;
+      state: string;
+      expectedState: string | undefined;
+      codeVerifier: string | undefined;
+    },
+    meta: RequestMetadata,
+  ): Promise<SessionTokensResult> {
+    const env = loadEnv();
+    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+      throw new ServiceUnavailableException({
+        code: "OAUTH_NOT_CONFIGURED",
+        message: "Google OAuth credentials are not configured.",
+      });
+    }
+
+    if (
+      !params.expectedState ||
+      params.state !== params.expectedState ||
+      !params.codeVerifier
+    ) {
+      throw new UnauthorizedException({
+        code: "OAUTH_STATE_INVALID",
+        message: "Invalid OAuth state or PKCE verifier.",
+      });
+    }
+
+    const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: env.GOOGLE_CLIENT_ID,
+        client_secret: env.GOOGLE_CLIENT_SECRET,
+        code: params.code,
+        code_verifier: params.codeVerifier,
+        grant_type: "authorization_code",
+        redirect_uri: env.GOOGLE_CALLBACK_URL,
+      }),
+    });
+
+    if (!tokenRes.ok) {
+      throw new UnauthorizedException({
+        code: "OAUTH_EXCHANGE_FAILED",
+        message: "Failed to exchange Google authorization code.",
+      });
+    }
+
+    const tokenJson = (await tokenRes.json()) as { access_token?: string };
+    if (!tokenJson.access_token) {
+      throw new UnauthorizedException({
+        code: "OAUTH_TOKEN_MISSING",
+        message: "Google access token missing.",
+      });
+    }
+
+    const userinfoRes = await fetch(
+      "https://openidconnect.googleapis.com/v1/userinfo",
+      {
+        headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+      },
+    );
+
+    if (!userinfoRes.ok) {
+      throw new UnauthorizedException({
+        code: "OAUTH_USERINFO_FAILED",
+        message: "Failed to fetch verified Google profile.",
+      });
+    }
+
+    const profile = (await userinfoRes.json()) as {
+      sub?: string;
+      email?: string;
+      email_verified?: boolean;
+      name?: string;
+      picture?: string;
+    };
+
+    if (!profile.sub || !profile.email || !profile.email_verified) {
+      throw new UnauthorizedException({
+        code: "OAUTH_EMAIL_UNVERIFIED",
+        message: "Google account must have a verified email address.",
+      });
+    }
+
+    const email = this.passwordService.normalizeEmail(profile.email);
+    const emailHash = this.passwordService.sha256Hex(email);
+    const activeBan = await this.prisma.userBan.findUnique({
+      where: { restrictedEmailHash: emailHash },
+    });
+    if (activeBan && activeBan.liftedAt === null) {
+      throw new ForbiddenException({
+        code: "EMAIL_RESTRICTED",
+        message: "This email is restricted from accessing the platform.",
+      });
+    }
+
+    let linked = await this.prisma.oAuthAccount.findUnique({
+      where: {
+        provider_providerSubject: {
+          provider: "google",
+          providerSubject: profile.sub,
+        },
+      },
+      include: { user: true },
+    });
+
+    let user = linked?.user ?? null;
+
+    if (!user) {
+      const existingByEmail = await this.prisma.user.findUnique({
+        where: { email },
+      });
+      if (existingByEmail) {
+        throw new ConflictException({
+          code: "OAUTH_ACCOUNT_LINK_REQUIRED",
+          message:
+            "An account with this email already exists. Sign in with your password and link Google from security settings.",
+        });
+      }
+
+      user = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.user.create({
+          data: {
+            name: profile.name?.trim() || email.split("@")[0] || "Reader",
+            email,
+            role: "READER",
+            status: "ACTIVE",
+            emailVerifiedAt: new Date(),
+            profileImageUrl: profile.picture ?? null,
+          },
+        });
+        await tx.oAuthAccount.create({
+          data: {
+            userId: created.id,
+            provider: "google",
+            providerSubject: profile.sub!,
+            providerEmail: email,
+          },
+        });
+        return created;
+      });
+    }
+
+    if (user.status !== "ACTIVE" || user.deletedAt !== null) {
+      throw new ForbiddenException({
+        code: "ACCOUNT_NOT_ACTIVE",
+        message: "Account is suspended, banned, or inactive.",
+      });
+    }
+
+    return this.createSessionWithTokens(
+      {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role as UserRole,
+        mustChangePassword: user.mustChangePassword,
+        mfaEnabled: user.mfaEnabled,
+      },
+      false,
+      meta,
+    );
+  }
+
+  private async verifyUserMfaCode(userId: string, code: string): Promise<boolean> {
+    const env = loadEnv();
+    const method = await this.prisma.mfaMethod.findFirst({
+      where: { userId, type: "TOTP", verifiedAt: { not: null } },
+    });
+    if (method) {
+      const secret = this.totpService.decryptSecret(
+        method.secretEncrypted,
+        env.mfaKeyBuffer,
+      );
+      if (this.totpService.verifyCode(secret, code)) {
+        return true;
+      }
+    }
+
+    const codeHash = this.passwordService.sha256Hex(code.toUpperCase());
+    const recovery = await this.prisma.mfaRecoveryCode.findFirst({
+      where: { userId, codeHash, usedAt: null },
+    });
+    if (recovery) {
+      await this.prisma.mfaRecoveryCode.update({
+        where: { id: recovery.id },
+        data: { usedAt: new Date() },
+      });
+      return true;
+    }
+
+    return false;
+  }
+
+  private async createSessionWithTokens(
+    user: SessionTokensResult["user"],
+    mfaVerified: boolean,
+    meta: RequestMetadata,
+  ): Promise<SessionTokensResult> {
+    const env = loadEnv();
+    const refreshExpiresAt = new Date(
+      Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
+    );
+    const rawRefresh = this.passwordService.generateSecureToken(48);
+    const refreshHash = this.passwordService.sha256Hex(rawRefresh);
+    const familyId = randomUUID();
+    const ipHash = meta.ip ? this.passwordService.sha256Hex(meta.ip) : null;
+
+    const session = await this.prisma.$transaction(async (tx) => {
+      const createdSession = await tx.session.create({
+        data: {
+          userId: user.id,
+          expiresAt: refreshExpiresAt,
+          ipHash,
+          userAgentSummary: meta.userAgent?.slice(0, 250) ?? null,
+        },
+      });
+      await tx.refreshToken.create({
+        data: {
+          sessionId: createdSession.id,
+          tokenHash: refreshHash,
+          familyId,
+          expiresAt: refreshExpiresAt,
+        },
+      });
+      return createdSession;
+    });
+
+    const accessToken = this.signAccessToken({
+      userId: user.id,
+      role: user.role,
+      sessionId: session.id,
+      mfaVerified,
+    });
+
+    return {
+      accessToken,
+      refreshToken: rawRefresh,
+      csrfToken: this.passwordService.generateSecureToken(24),
+      refreshExpiresAt,
+      user,
+    };
+  }
+
+  private signAccessToken(input: {
+    userId: string;
+    role: UserRole;
+    sessionId: string;
+    mfaVerified: boolean;
+    jti?: string;
+  }): string {
+    const env = loadEnv();
+    const options: SignOptions = {
+      algorithm: "HS256",
+      expiresIn: env.JWT_ACCESS_TTL as SignOptions["expiresIn"],
+      issuer: env.JWT_ISSUER,
+      audience: env.JWT_AUDIENCE,
+      jwtid: input.jti ?? randomUUID(),
+    };
+
+    return jwt.sign(
+      {
+        sub: input.userId,
+        role: input.role,
+        sessionId: input.sessionId,
+        mfaVerified: input.mfaVerified,
+      },
+      env.JWT_ACCESS_SECRET,
+      options,
+    );
+  }
+}

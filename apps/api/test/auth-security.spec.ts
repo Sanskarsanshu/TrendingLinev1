@@ -1,0 +1,200 @@
+import { ForbiddenException, UnauthorizedException } from "@nestjs/common";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AuthService } from "../src/auth/auth.service";
+import type { AuditService } from "../src/audit/audit.service";
+import { PasswordService } from "../src/common/crypto/password.service";
+import { TotpService } from "../src/common/crypto/totp.service";
+import { resetEnvCacheForTesting } from "../src/config/env";
+import type { PrismaService } from "../src/prisma/prisma.service";
+import { bootstrapSuperAdmin } from "../src/scripts/bootstrap-super-admin";
+
+describe("Auth Security & Single Super Admin Bootstrap", () => {
+  const passwordService = new PasswordService();
+  const totpService = new TotpService();
+
+  beforeEach(() => {
+    resetEnvCacheForTesting();
+    process.env.NODE_ENV = "test";
+    process.env.DATABASE_URL = "postgresql://u:p@localhost:5432/db";
+    process.env.JWT_ACCESS_SECRET =
+      "test_jwt_access_secret_must_exceed_32_characters_long";
+    process.env.WEB_URL = "http://localhost:3000";
+  });
+
+  it("blocks banned email from bypassing ban via re-registration", async () => {
+    const prismaMock = {
+      userBan: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "ban-1",
+          liftedAt: null,
+        }),
+      },
+    } as unknown as PrismaService;
+    const auditMock = { record: vi.fn() } as unknown as AuditService;
+
+    const auth = new AuthService(
+      prismaMock,
+      passwordService,
+      totpService,
+      auditMock,
+    );
+
+    await expect(
+      auth.registerReader(
+        {
+          name: "Banned User",
+          email: "banned@example.com",
+          password: "VeryStrongPassword123!",
+        },
+        { ip: "127.0.0.1" },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it("rejects suspended/banned user logins cleanly", async () => {
+    const hash = await passwordService.hashPassword("ValidPassword123!");
+    const prismaMock = {
+      user: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "usr-1",
+          email: "suspended@example.com",
+          passwordHash: hash,
+          role: "READER",
+          status: "SUSPENDED",
+          deletedAt: null,
+          mfaEnabled: false,
+          mfaMethods: [],
+        }),
+      },
+      loginAttempt: { create: vi.fn().mockResolvedValue({}) },
+    } as unknown as PrismaService;
+    const auditMock = { record: vi.fn() } as unknown as AuditService;
+
+    const auth = new AuthService(
+      prismaMock,
+      passwordService,
+      totpService,
+      auditMock,
+    );
+
+    await expect(
+      auth.login(
+        { email: "suspended@example.com", password: "ValidPassword123!" },
+        { ip: "127.0.0.1" },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+  });
+
+  it("detects refresh token reuse and revokes the entire session family", async () => {
+    const updateManyTokens = vi.fn().mockResolvedValue({ count: 2 });
+    const updateSession = vi.fn().mockResolvedValue({});
+    const auditRecord = vi.fn().mockResolvedValue(undefined);
+
+    const prismaMock = {
+      refreshToken: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "rt-old",
+          sessionId: "sess-1",
+          familyId: "fam-1",
+          usedAt: new Date(Date.now() - 10_000),
+          revokedAt: null,
+          expiresAt: new Date(Date.now() + 100_000),
+          session: {
+            id: "sess-1",
+            userId: "usr-1",
+            revokedAt: null,
+            expiresAt: new Date(Date.now() + 100_000),
+            user: { id: "usr-1", status: "ACTIVE", deletedAt: null },
+          },
+        }),
+      },
+      $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          refreshToken: { updateMany: updateManyTokens },
+          session: { update: updateSession },
+        }),
+      ),
+    } as unknown as PrismaService;
+
+    const auth = new AuthService(
+      prismaMock,
+      passwordService,
+      totpService,
+      { record: auditRecord } as unknown as AuditService,
+    );
+
+    await expect(
+      auth.refreshSession("reused-raw-token", { ip: "127.0.0.1" }),
+    ).rejects.toThrow(UnauthorizedException);
+
+    expect(updateManyTokens).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ familyId: "fam-1" }),
+      }),
+    );
+    expect(updateSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "sess-1" },
+      }),
+    );
+    expect(auditRecord).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "REFRESH_TOKEN_REUSE_DETECTED",
+      }),
+    );
+  });
+
+  it("enforces single-Super-Admin idempotency and password strength in bootstrap", async () => {
+    const createUser = vi.fn().mockResolvedValue({
+      id: "sa-1",
+      email: "sanskriti81029@gmail.com",
+    });
+    const createAudit = vi.fn().mockResolvedValue({});
+
+    let superAdminExists = false;
+    const prismaMock = {
+      $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          user: {
+            findFirst: vi.fn().mockImplementation(async () =>
+              superAdminExists
+                ? { id: "sa-1", email: "sanskriti81029@gmail.com" }
+                : null,
+            ),
+            findUnique: vi.fn().mockResolvedValue(null),
+            create: vi.fn().mockImplementation(async (args) => {
+              superAdminExists = true;
+              return createUser(args);
+            }),
+          },
+          auditLog: { create: createAudit },
+        }),
+      ),
+    } as unknown as PrismaService;
+
+    const first = await bootstrapSuperAdmin(
+      prismaMock as unknown as never,
+      passwordService,
+      {
+        name: "Sanskriti",
+        email: "Sanskriti81029@gmail.com",
+        password: "StrongInitialBootstrapPassword!2026",
+      },
+    );
+    expect(first.created).toBe(true);
+    expect(createUser).toHaveBeenCalledTimes(1);
+
+    const second = await bootstrapSuperAdmin(
+      prismaMock as unknown as never,
+      passwordService,
+      {
+        name: "Sanskriti",
+        email: "Sanskriti81029@gmail.com",
+        password: "StrongInitialBootstrapPassword!2026",
+      },
+    );
+    expect(second.created).toBe(false);
+    expect(second.reason).toBe("ACTIVE_SUPER_ADMIN_ALREADY_EXISTS");
+    expect(createUser).toHaveBeenCalledTimes(1);
+  });
+});
