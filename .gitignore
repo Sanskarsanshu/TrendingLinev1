@@ -1,0 +1,48 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build & Framework Outputs
+.next/
+out/
+dist/
+build/
+.turbo/
+
+# Environment & Secrets (keep .env.example committed)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+
+# Database & Local Uploads / Private Data
+*.sqlite
+*.db
+*.sql
+*.dump
+uploads/
+tmp/
+temp/
+
+# Logs & Test Reports
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+coverage/
+playwright-report/
+test-results/
+
+# OS & Editor Files
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Guard against accidental copy of reference folders
+TrendiLine/
+TrendingLines/
+TrendingLines1/
