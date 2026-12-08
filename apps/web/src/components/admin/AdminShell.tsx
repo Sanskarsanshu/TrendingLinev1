@@ -46,7 +46,7 @@ import {
 } from "@/components/ui/app-dashboard-shell-utils/app-block-kit";
 import { AdminConsoleContext } from "@/components/admin/AdminConsoleContext";
 import { apiClient } from "@/lib/api-client";
-import { EDITOR_ACCOUNTS, MODERATION_CASES } from "@/lib/mock-data";
+import { MODERATION_CASES } from "@/lib/mock-data";
 import { cn } from "@/lib/utils";
 
 interface NavItemDef {
@@ -79,9 +79,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [openModerationCount, setOpenModerationCount] = React.useState(() =>
     MODERATION_CASES.filter((c) => c.status === "PENDING").length,
   );
-  const [editorCount, setEditorCount] = React.useState(
-    EDITOR_ACCOUNTS.length,
-  );
+  const [editorCount, setEditorCount] = React.useState(0);
   const [avatarUrl, setAvatarUrlState] = React.useState<string | null>(null);
   const [toasts, setToasts] = React.useState<{ id: number; text: string }[]>(
     [],
@@ -133,7 +131,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     apiClient.admin
       .listEditors()
       .then((list) => {
-        if (list.length > 0) setEditorCount(list.length);
+        setEditorCount(list.length);
       })
       .catch(() => undefined);
 

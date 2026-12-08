@@ -14,6 +14,7 @@ import {
   RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
+  Trash2,
   X,
 } from "lucide-react";
 import { useAuth } from "@/components/shared/AuthProvider";
@@ -27,7 +28,6 @@ import {
 import { useAdminConsole } from "@/components/admin/AdminConsoleContext";
 import { apiClient, ApiClientError } from "@/lib/api-client";
 import {
-  EDITOR_ACCOUNTS,
   CATEGORIES,
   type EditorAccountFixture,
 } from "@/lib/mock-data";
@@ -100,8 +100,11 @@ export default function AdminEditorsPage() {
   const { searchQuery, setEditorCount, notify, registerExport } =
     useAdminConsole();
 
-  const [editors, setEditors] =
-    React.useState<EditorAccountFixture[]>(EDITOR_ACCOUNTS);
+  const [editors, setEditors] = React.useState<EditorAccountFixture[]>([]);
+  const [loadingEditors, setLoadingEditors] = React.useState(true);
+  const [confirmDelete, setConfirmDelete] =
+    React.useState<EditorAccountFixture | null>(null);
+  const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [categories, setCategories] = React.useState<
     Array<{ id: string; name: string }>
   >(CATEGORIES.map((c) => ({ id: c.id, name: c.name })));
@@ -149,31 +152,34 @@ export default function AdminEditorsPage() {
       })
       .catch(() => undefined);
 
-    if (!isAuthenticated) return;
+    if (!isAuthenticated) {
+      setLoadingEditors(false);
+      return;
+    }
+    setLoadingEditors(true);
     apiClient.admin
       .listEditors()
       .then((list) => {
-        if (list.length > 0) {
-          setEditors(
-            list.map((a) => ({
-              id: a.id,
-              name: a.name,
-              email: a.email,
-              designation: a.designation ?? "Editorial Editor",
-              status: a.status as EditorAccountFixture["status"],
-              assignedCategories: a.editorCategoryAssignments.map(
-                (c) => c.category.name,
-              ),
-              permissions: a.editorPermissions.map((p) => p.permission),
-              publishedCount: 0,
-              lastLogin: a.lastLoginAt
-                ? new Date(a.lastLoginAt).toLocaleString()
-                : "Credentials ready",
-            })),
-          );
-        }
+        setEditors(
+          list.map((a) => ({
+            id: a.id,
+            name: a.name,
+            email: a.email,
+            designation: a.designation ?? "Editorial Editor",
+            status: a.status as EditorAccountFixture["status"],
+            assignedCategories: a.editorCategoryAssignments.map(
+              (c) => c.category.name,
+            ),
+            permissions: a.editorPermissions.map((p) => p.permission),
+            publishedCount: 0,
+            lastLogin: a.lastLoginAt
+              ? new Date(a.lastLoginAt).toLocaleString()
+              : "Credentials ready",
+          })),
+        );
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => setLoadingEditors(false));
   }, [isAuthenticated]);
 
   const strengthChecks = React.useMemo(
@@ -377,6 +383,31 @@ export default function AdminEditorsPage() {
         ? `Suspended ${target?.name ?? "editor"}`
         : `Reactivated ${target?.name ?? "editor"}`,
     );
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!confirmDelete) return;
+    const target = confirmDelete;
+    setDeletingId(target.id);
+    try {
+      if (isAuthenticated && !target.id.startsWith("aud-")) {
+        await apiClient.admin.deleteEditor(target.id);
+      }
+      setEditors((prev) => prev.filter((a) => a.id !== target.id));
+      if (editingEditor?.id === target.id) {
+        setEditingEditor(null);
+      }
+      notify(`Deleted editor account ${target.name}`);
+      setConfirmDelete(null);
+    } catch (err) {
+      notify(
+        err instanceof ApiClientError
+          ? err.message
+          : "Failed to delete editor account.",
+      );
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   const filtered = React.useMemo(() => {
@@ -868,17 +899,36 @@ export default function AdminEditorsPage() {
                       >
                         {aud.status === "SUSPENDED" ? "Reactivate" : "Suspend"}
                       </BlockButton>
+                      <IconButton
+                        label={`Delete editor ${aud.name}`}
+                        size="sm"
+                        onClick={() => setConfirmDelete(aud)}
+                      >
+                        <Trash2 aria-hidden="true" />
+                      </IconButton>
                     </div>
                   </td>
                 </tr>
               ))}
-              {filtered.length === 0 && (
+              {loadingEditors && (
                 <tr>
                   <td
                     colSpan={5}
                     className="px-4 py-10 text-center text-[13px] text-[color:var(--bjork-text-muted)]"
                   >
-                    No editor accounts match the active filter.
+                    Loading live editors from database...
+                  </td>
+                </tr>
+              )}
+              {!loadingEditors && filtered.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="px-4 py-10 text-center text-[13px] text-[color:var(--bjork-text-muted)]"
+                  >
+                    {editors.length === 0
+                      ? "No editor accounts yet. Click Create Editor Credentials above to add one."
+                      : "No editor accounts match the active filter."}
                   </td>
                 </tr>
               )}
@@ -1003,6 +1053,58 @@ export default function AdminEditorsPage() {
           </div>
         )}
       </BlockDrawer>
+
+      {confirmDelete && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Confirm delete editor ${confirmDelete.name}`}
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs"
+          onClick={() => !deletingId && setConfirmDelete(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-[16px] border border-[color:var(--bjork-border-strong)] bg-[var(--bjork-surface)] p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <p className="font-mono text-[11px] uppercase tracking-[0.06em] text-[color:var(--blk-error)]">
+                Permanent Editor Removal
+              </p>
+              <h2 className="font-bjork-display text-[20px] font-bold italic leading-tight">
+                Delete {confirmDelete.name}?
+              </h2>
+              <p className="text-[13px] leading-relaxed text-[color:var(--bjork-text-muted)]">
+                This revokes all active sessions, strips category assignments
+                and permissions, and removes{" "}
+                <strong className="text-[color:var(--bjork-text)]">
+                  {confirmDelete.email}
+                </strong>{" "}
+                from the active Editors list. Existing published articles remain
+                intact.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-[color:var(--bjork-border)] pt-4">
+              <BlockButton
+                size="sm"
+                variant="secondary"
+                disabled={Boolean(deletingId)}
+                onClick={() => setConfirmDelete(null)}
+              >
+                Cancel
+              </BlockButton>
+              <BlockButton
+                size="sm"
+                variant="destructive"
+                loading={deletingId === confirmDelete.id}
+                onClick={() => void handleConfirmDelete()}
+              >
+                <Trash2 aria-hidden="true" />
+                Delete Editor
+              </BlockButton>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

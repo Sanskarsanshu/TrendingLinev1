@@ -1001,6 +1001,12 @@ export const apiClient = {
           method: "POST",
         })
       ).data,
+    deleteEditor: async (id: string) =>
+      (
+        await rawFetch<{ deleted: boolean; id: string }>(`/admin/editors/${id}`, {
+          method: "DELETE",
+        })
+      ).data,
     listReaders: (q?: string, page = 1) =>
       rawFetch<
         Array<{

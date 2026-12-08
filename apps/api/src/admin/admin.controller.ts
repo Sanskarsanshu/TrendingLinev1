@@ -91,6 +91,16 @@ export class AdminController {
     return this.adminService.suspendEditor(id, admin.id, req.ip);
   }
 
+  @Delete("editors/:id")
+  @HttpCode(HttpStatus.OK)
+  deleteEditor(
+    @Param("id", ParseUUIDPipe) id: string,
+    @CurrentUser() admin: AuthenticatedPrincipal,
+    @Req() req: Request,
+  ) {
+    return this.adminService.deleteEditor(id, admin.id, req.ip);
+  }
+
   @Get("users")
   listReaders(
     @Query("q") q?: string,

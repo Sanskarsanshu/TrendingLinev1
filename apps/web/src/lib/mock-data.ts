@@ -906,65 +906,7 @@ export const MODERATION_CASES: ModerationCaseFixture[] = [
   },
 ];
 
-export const EDITOR_ACCOUNTS: EditorAccountFixture[] = [
-  {
-    id: "aud-1",
-    name: "Tech by Sanskar",
-    email: "sanskar.editor@trendinglines.com",
-    designation: "Senior Technology Editor",
-    status: "ACTIVE",
-    assignedCategories: ["Technology", "Science"],
-    permissions: [
-      "article:create",
-      "article:edit_own",
-      "article:publish",
-      "article:schedule",
-      "article:unpublish_own",
-      "comment:moderate_assigned",
-      "moderation_case:create",
-      "analytics:view_own",
-    ],
-    publishedCount: 38,
-    lastLogin: "Today · 19:12",
-  },
-  {
-    id: "aud-2",
-    name: "Meera Nair",
-    email: "meera.nair@trendinglines.com",
-    designation: "Global Markets Editor",
-    status: "ACTIVE",
-    assignedCategories: ["Business", "World"],
-    permissions: [
-      "article:create",
-      "article:edit_own",
-      "article:publish",
-      "article:schedule",
-      "comment:moderate_assigned",
-      "moderation_case:create",
-      "analytics:view_own",
-    ],
-    publishedCount: 29,
-    lastLogin: "Today · 17:40",
-  },
-  {
-    id: "aud-3",
-    name: "Arjun Kulkarni",
-    email: "arjun.kulkarni@trendinglines.com",
-    designation: "Policy & Civic Correspondent",
-    status: "ACTIVE",
-    assignedCategories: ["Politics", "Health", "Arts"],
-    permissions: [
-      "article:create",
-      "article:edit_own",
-      "article:publish",
-      "comment:moderate_assigned",
-      "moderation_case:create",
-      "analytics:view_own",
-    ],
-    publishedCount: 24,
-    lastLogin: "Yesterday · 21:05",
-  },
-];
+export const EDITOR_ACCOUNTS: EditorAccountFixture[] = [];
 
 export const READER_ACCOUNTS: ReaderAccountFixture[] = [
   {

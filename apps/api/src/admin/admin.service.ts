@@ -231,6 +231,55 @@ export class AdminService {
     return { suspended: true };
   }
 
+  async deleteEditor(editorId: string, adminId: string, ip?: string | null) {
+    const editor = await this.prisma.user.findFirst({
+      where: { id: editorId, role: "EDITOR", deletedAt: null },
+      select: { id: true, name: true, email: true },
+    });
+    if (!editor) {
+      throw new NotFoundException({
+        code: "EDITOR_NOT_FOUND",
+        message: "Editor account not found.",
+      });
+    }
+
+    const now = new Date();
+    const removedEmail = `deleted-editor-${editorId}@removed.trendinglines.local`;
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.session.updateMany({
+        where: { userId: editorId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      await tx.refreshToken.updateMany({
+        where: { session: { userId: editorId }, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      await tx.editorPermission.deleteMany({ where: { editorId } });
+      await tx.editorCategoryAssignment.deleteMany({ where: { editorId } });
+      await tx.user.update({
+        where: { id: editorId },
+        data: {
+          status: "DELETED",
+          deletedAt: now,
+          passwordHash: null,
+          email: removedEmail,
+        },
+      });
+    });
+
+    await this.auditService.record({
+      actorId: adminId,
+      action: "EDITOR_DELETED",
+      entityType: "User",
+      entityId: editorId,
+      metadata: { deletedName: editor.name },
+      ip,
+    });
+
+    return { deleted: true, id: editorId };
+  }
+
   async listReaders(search?: string, page = 1, limit = 20) {
     const safePage = Math.max(1, page);
     const safeLimit = Math.min(100, Math.max(1, limit));
