@@ -23,12 +23,14 @@ import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe";
 import {
   CategorySubscriptionSchema,
   CreatorSubscriptionSchema,
+  NewsletterSubscribeSchema,
   NotificationPreferenceSchema,
   UpdateInterestsSchema,
   UpdateProfileSchema,
   UploadAvatarSchema,
   type CategorySubscriptionDto,
   type CreatorSubscriptionDto,
+  type NewsletterSubscribeDto,
   type NotificationPreferenceDto,
   type UpdateInterestsDto,
   type UpdateProfileDto,
@@ -194,5 +196,22 @@ export class ReaderController {
   @Get("email/unsubscribe")
   unsubscribeBySignedToken(@Query("token") token: string) {
     return this.readerService.unsubscribeBySignedToken(token ?? "");
+  }
+
+  @Roles("READER")
+  @Delete("users/me")
+  @HttpCode(HttpStatus.OK)
+  deleteMyAccount(@CurrentUser() user: AuthenticatedPrincipal) {
+    return this.readerService.anonymizeReaderAccount(user.id);
+  }
+
+  @Public()
+  @Post("newsletter/subscribe")
+  @HttpCode(HttpStatus.OK)
+  subscribeNewsletter(
+    @Body(new ZodValidationPipe(NewsletterSubscribeSchema))
+    dto: NewsletterSubscribeDto,
+  ) {
+    return this.readerService.subscribeNewsletter(dto.email);
   }
 }

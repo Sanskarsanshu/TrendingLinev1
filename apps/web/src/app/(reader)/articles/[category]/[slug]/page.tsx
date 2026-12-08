@@ -16,6 +16,7 @@ import {
   Send,
   Share2,
   ShieldCheck,
+  X,
 } from "lucide-react";
 import {
   ArticlePhotoGallery,
@@ -26,7 +27,7 @@ import { AdSlot } from "@/components/shared/AdSlot";
 import { useAuth } from "@/components/shared/AuthProvider";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { apiClient } from "@/lib/api-client";
+import { apiClient, ApiClientError } from "@/lib/api-client";
 import { mapPublicArticleToFixture } from "@/lib/article-adapter";
 import {
   ARTICLES,
@@ -57,6 +58,15 @@ export default function ArticleDetailPage() {
   const [comments, setComments] = React.useState<CommentFixture[]>(COMMENTS_FIXTURE);
   const [copied, setCopied] = React.useState(false);
   const [lightboxIndex, setLightboxIndex] = React.useState<number | null>(null);
+  const [reportTarget, setReportTarget] = React.useState<{
+    kind: "article" | "comment";
+    id: string;
+    label: string;
+  } | null>(null);
+  const [reportReason, setReportReason] = React.useState("Misinformation / Factual Error");
+  const [reportNotes, setReportNotes] = React.useState("");
+  const [reportSubmitting, setReportSubmitting] = React.useState(false);
+  const [reportFeedback, setReportFeedback] = React.useState<string | null>(null);
   const isLiveArticleRef = React.useRef(false);
 
   React.useEffect(() => {
@@ -258,6 +268,61 @@ export default function ArticleDetailPage() {
     setTimeout(() => setCopied(false), 1800);
   };
 
+  const openReportDialog = (
+    kind: "article" | "comment",
+    id: string,
+    label: string,
+  ) => {
+    setReportTarget({ kind, id, label });
+    setReportReason("Misinformation / Factual Error");
+    setReportNotes("");
+    setReportFeedback(null);
+  };
+
+  const handleSubmitReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reportTarget) return;
+    if (!isAuthenticated) {
+      setReportFeedback("Please sign in first to submit a verified moderation report.");
+      return;
+    }
+
+    setReportSubmitting(true);
+    setReportFeedback(null);
+    try {
+      const isUuid =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          reportTarget.id,
+        );
+      if (isUuid) {
+        if (reportTarget.kind === "article") {
+          await apiClient.articles.report(reportTarget.id, {
+            reason: reportReason,
+            ...(reportNotes.trim() ? { description: reportNotes.trim() } : {}),
+          });
+        } else {
+          await apiClient.comments.report(reportTarget.id, {
+            reason: reportReason,
+            ...(reportNotes.trim() ? { details: reportNotes.trim() } : {}),
+          });
+        }
+      }
+      setReportFeedback("Report submitted to the moderation desk. Thank you.");
+      window.setTimeout(() => {
+        setReportTarget(null);
+        setReportFeedback(null);
+      }, 1400);
+    } catch (err) {
+      setReportFeedback(
+        err instanceof ApiClientError
+          ? err.message
+          : "Could not submit report right now.",
+      );
+    } finally {
+      setReportSubmitting(false);
+    }
+  };
+
   const proseSizeClass =
     fontSize === "sm"
       ? "prose-sm"
@@ -275,6 +340,121 @@ export default function ArticleDetailPage() {
         onClose={() => setLightboxIndex(null)}
         onSelect={(idx) => setLightboxIndex(idx)}
       />
+
+      {reportTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Submit moderation report"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+          onClick={() => setReportTarget(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <Badge tone="crimson">Moderation Desk</Badge>
+                <h2 className="mt-2 font-serif text-xl font-semibold text-[var(--text-primary)]">
+                  Report {reportTarget.kind === "article" ? "Article" : "Comment"}
+                </h2>
+                <p className="mt-1 line-clamp-1 text-xs text-[var(--text-muted)]">
+                  Target: {reportTarget.label}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReportTarget(null)}
+                aria-label="Close report dialog"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitReport} className="space-y-4">
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-[var(--text-primary)]">
+                  Reason
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    "Misinformation / Factual Error",
+                    "Harassment or Hate Speech",
+                    "Spam or Self-Promotion",
+                    "Plagiarism / Copyright",
+                    "Other",
+                  ].map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setReportReason(r)}
+                      className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                        reportReason === r
+                          ? "bg-[var(--brand-crimson)] text-white"
+                          : "border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]"
+                      }`}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="report-notes"
+                  className="block text-xs font-semibold text-[var(--text-primary)]"
+                >
+                  Additional context (optional)
+                </label>
+                <textarea
+                  id="report-notes"
+                  rows={3}
+                  value={reportNotes}
+                  onChange={(e) => setReportNotes(e.target.value)}
+                  placeholder="Provide specific details to help our editorial moderation desk..."
+                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-xs text-[var(--text-primary)] focus:outline-2 focus:outline-[var(--brand-primary)]"
+                />
+              </div>
+
+              {reportFeedback && (
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3 py-2 text-xs text-[var(--text-primary)]">
+                  <p>{reportFeedback}</p>
+                  {!isAuthenticated && (
+                    <Link
+                      href="/login"
+                      className="mt-1 inline-block font-semibold text-[var(--brand-primary)] hover:underline"
+                    >
+                      Go to Reader Sign In &rarr;
+                    </Link>
+                  )}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setReportTarget(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="crimson"
+                  size="sm"
+                  loading={reportSubmitting}
+                >
+                  Submit Report
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Reading Progress Bar */}
       <div
@@ -614,6 +794,7 @@ export default function ArticleDetailPage() {
               </div>
               <button
                 type="button"
+                onClick={() => openReportDialog("article", article.id, article.title)}
                 className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--status-danger)]"
               >
                 <Flag className="h-3.5 w-3.5" aria-hidden="true" /> Report article
@@ -662,6 +843,9 @@ export default function ArticleDetailPage() {
                         </div>
                         <button
                           type="button"
+                          onClick={() =>
+                            openReportDialog("comment", cmt.id, cmt.authorName)
+                          }
                           className="text-xs text-[var(--text-muted)] hover:text-[var(--status-danger)]"
                         >
                           Report

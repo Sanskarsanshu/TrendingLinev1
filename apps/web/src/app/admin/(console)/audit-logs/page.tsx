@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { Download } from "lucide-react";
 import { useAuth } from "@/components/shared/AuthProvider";
 import {
   InitialsAvatar,
@@ -88,46 +89,62 @@ export default function AdminAuditLogsPage() {
     return c;
   }, [allLogs]);
 
+  const handleExportCsv = React.useCallback(() => {
+    const csv = [
+      ["Timestamp", "Actor", "Role", "Action", "Entity", "IPHash"].join(","),
+      ...logs.map((l) =>
+        [
+          `"${l.createdAt.replaceAll('"', '""')}"`,
+          `"${l.actor.replaceAll('"', '""')}"`,
+          l.role,
+          l.action,
+          `"${l.entity.replaceAll('"', '""')}"`,
+          l.ipHash,
+        ].join(","),
+      ),
+    ].join("\n");
+    try {
+      const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "trendinglines-audit-logs.csv";
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      /* ignore blocked download */
+    }
+    notify(`Exported ${logs.length} audit log records`);
+  }, [logs, notify]);
+
   React.useEffect(() => {
-    registerExport(() => {
-      const csv = [
-        ["Timestamp", "Actor", "Role", "Action", "Entity", "IPHash"].join(","),
-        ...logs.map((l) =>
-          [
-            `"${l.createdAt}"`,
-            `"${l.actor}"`,
-            l.role,
-            l.action,
-            `"${l.entity}"`,
-            l.ipHash,
-          ].join(","),
-        ),
-      ].join("\n");
-      try {
-        const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = "trendinglines-audit-logs.csv";
-        a.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      } catch {
-        /* ignore blocked download */
-      }
-      notify(`Exported ${logs.length} audit log records`);
-    });
+    registerExport(handleExportCsv);
     return () => registerExport(null);
-  }, [logs, notify, registerExport]);
+  }, [handleExportCsv, registerExport]);
 
   return (
     <>
-      <div className="min-w-0">
-        <h1 className="font-bjork-display text-[24px] font-bold italic leading-none tracking-[-0.02em] @3xl:text-[28px]">
-          Audit Logs
-        </h1>
-        <p className="mt-2 text-[13px] text-[color:var(--bjork-text-muted)]">
-          Append-only immutable trail of privileged platform actions. Passwords,
-          JWTs, and refresh tokens are never recorded.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-4 min-w-0">
+        <div>
+          <h1 className="font-bjork-display text-[24px] font-bold italic leading-none tracking-[-0.02em] @3xl:text-[28px]">
+            Audit Logs
+          </h1>
+          <p className="mt-2 text-[13px] text-[color:var(--bjork-text-muted)]">
+            Append-only immutable trail of privileged platform actions. Passwords,
+            JWTs, and refresh tokens are never recorded.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleExportCsv}
+          className={cn(
+            "inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[color:var(--bjork-border-strong)] bg-[var(--bjork-surface)] px-3.5 text-[12.5px] font-medium text-[color:var(--bjork-text)] shadow-xs transition-colors hover:bg-[var(--bjork-surface-hover)]",
+            focusRing,
+          )}
+        >
+          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+          Export CSV
+        </button>
       </div>
 
       <section

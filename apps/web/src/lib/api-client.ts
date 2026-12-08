@@ -462,6 +462,16 @@ export const apiClient = {
       );
       return res.data;
     },
+    report: async (
+      id: string,
+      payload: { reason: string; description?: string },
+    ) => {
+      const res = await rawFetch<unknown>(`/articles/${id}/reports`, {
+        method: "POST",
+        body: payload,
+      });
+      return res.data;
+    },
   },
 
   categories: {
@@ -547,6 +557,16 @@ export const apiClient = {
         `/comments/${commentId}/like`,
         { method: "POST" },
       );
+      return res.data;
+    },
+    report: async (
+      commentId: string,
+      payload: { reason: string; details?: string },
+    ) => {
+      const res = await rawFetch<unknown>(`/comments/${commentId}/reports`, {
+        method: "POST",
+        body: payload,
+      });
       return res.data;
     },
   },
@@ -692,6 +712,26 @@ export const apiClient = {
           method: "POST",
           body: payload,
         })
+      ).data,
+    deleteMyAccount: async () =>
+      (
+        await rawFetch<{ deleted: boolean }>("/users/me", {
+          method: "DELETE",
+        })
+      ).data,
+  },
+
+  newsletter: {
+    subscribe: async (email: string) =>
+      (
+        await rawFetch<{ subscribed: boolean; alreadySubscribed: boolean }>(
+          "/newsletter/subscribe",
+          {
+            method: "POST",
+            body: { email },
+            skipAuthRefresh: true,
+          },
+        )
       ).data,
   },
 

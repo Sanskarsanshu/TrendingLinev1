@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Bell,
   Bookmark,
@@ -15,15 +16,24 @@ import { Badge } from "@/components/ui/Badge";
 import { EditorialImage } from "@/components/reader/EditorialImage";
 import { Button } from "@/components/ui/Button";
 import { useAuth } from "@/components/shared/AuthProvider";
-import { apiClient } from "@/lib/api-client";
+import { apiClient, ApiClientError } from "@/lib/api-client";
 import { ARTICLES, CATEGORIES, CREATORS } from "@/lib/mock-data";
 
 type Tab = "interests" | "subscriptions" | "bookmarks" | "notifications" | "security";
 
 export default function ReaderAccountPage() {
+  const router = useRouter();
   const { user, isAuthenticated, logout } = useAuth();
   const [tab, setTab] = React.useState<Tab>("interests");
   const [categories, setCategories] = React.useState(CATEGORIES);
+  const [sessionsCount, setSessionsCount] = React.useState<number>(1);
+  const [securityFeedback, setSecurityFeedback] = React.useState<string | null>(
+    null,
+  );
+  const [revokingAll, setRevokingAll] = React.useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = React.useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = React.useState("");
+  const [deletingAccount, setDeletingAccount] = React.useState(false);
   const [selectedInterests, setSelectedInterests] = React.useState<string[]>([
     "technology",
     "business",
@@ -150,16 +160,97 @@ export default function ReaderAccountPage() {
         }
       })
       .catch(() => undefined);
+
+    apiClient.reader
+      .listSessions()
+      .then((list) => setSessionsCount(list.length))
+      .catch(() => undefined);
   }, [isAuthenticated]);
 
-  const toggleItem = (
-    list: string[],
-    setList: React.Dispatch<React.SetStateAction<string[]>>,
-    id: string,
-  ) => {
-    setList((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+  const handleToggleCategorySub = async (catId: string, catSlug: string) => {
+    const enabling = !emailCats.includes(catSlug);
+    setEmailCats((prev) =>
+      enabling ? [...prev, catSlug] : prev.filter((item) => item !== catSlug),
     );
+    if (!isAuthenticated || catId.startsWith("cat-")) return;
+    try {
+      if (enabling) {
+        await apiClient.reader.subscribeCategory(catId);
+      } else {
+        await apiClient.reader.unsubscribeCategory(catId);
+      }
+    } catch {
+      setEmailCats((prev) =>
+        enabling ? prev.filter((item) => item !== catSlug) : [...prev, catSlug],
+      );
+    }
+  };
+
+  const handleToggleCreatorSub = async (creatorId: string) => {
+    const enabling = !followedCreators.includes(creatorId);
+    setFollowedCreators((prev) =>
+      enabling ? [...prev, creatorId] : prev.filter((item) => item !== creatorId),
+    );
+    if (!isAuthenticated || creatorId.startsWith("cr-")) return;
+    try {
+      if (enabling) {
+        await apiClient.reader.subscribeCreator(creatorId);
+      } else {
+        await apiClient.reader.unsubscribeCreator(creatorId);
+      }
+    } catch {
+      setFollowedCreators((prev) =>
+        enabling ? prev.filter((item) => item !== creatorId) : [...prev, creatorId],
+      );
+    }
+  };
+
+  const handleRevokeAllSessions = async () => {
+    if (!isAuthenticated) {
+      setSecurityFeedback("Sign in first to manage active device sessions.");
+      return;
+    }
+    setRevokingAll(true);
+    setSecurityFeedback(null);
+    try {
+      const res = await apiClient.auth.logoutAll();
+      await logout();
+      setSecurityFeedback(
+        `Revoked ${res.revokedCount} active session(s) across all devices.`,
+      );
+    } catch (err) {
+      setSecurityFeedback(
+        err instanceof ApiClientError ? err.message : "Could not revoke sessions.",
+      );
+    } finally {
+      setRevokingAll(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!isAuthenticated) {
+      setSecurityFeedback("Sign in first before requesting account deletion.");
+      return;
+    }
+    if (deleteConfirmText.trim().toUpperCase() !== "DELETE") {
+      setSecurityFeedback('Type DELETE to confirm permanent account anonymization.');
+      return;
+    }
+    setDeletingAccount(true);
+    setSecurityFeedback(null);
+    try {
+      await apiClient.reader.deleteMyAccount();
+      await logout();
+      router.replace("/");
+    } catch (err) {
+      setSecurityFeedback(
+        err instanceof ApiClientError
+          ? err.message
+          : "Account anonymization failed.",
+      );
+    } finally {
+      setDeletingAccount(false);
+    }
   };
 
   const handleToggleInterest = async (catId: string, catSlug: string) => {
@@ -321,7 +412,7 @@ export default function ReaderAccountPage() {
               <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
                 Categories
               </p>
-              {CATEGORIES.slice(0, 4).map((cat) => {
+              {categories.slice(0, 6).map((cat) => {
                 const enabled = emailCats.includes(cat.slug);
                 return (
                   <div
@@ -332,7 +423,7 @@ export default function ReaderAccountPage() {
                     <Button
                       size="sm"
                       variant={enabled ? "teal" : "outline"}
-                      onClick={() => toggleItem(emailCats, setEmailCats, cat.slug)}
+                      onClick={() => void handleToggleCategorySub(cat.id, cat.slug)}
                     >
                       {enabled ? "Email Alerts On" : "Subscribe"}
                     </Button>
@@ -359,9 +450,7 @@ export default function ReaderAccountPage() {
                     <Button
                       size="sm"
                       variant={enabled ? "primary" : "outline"}
-                      onClick={() =>
-                        toggleItem(followedCreators, setFollowedCreators, cr.id)
-                      }
+                      onClick={() => void handleToggleCreatorSub(cr.id)}
                     >
                       {enabled ? "Following" : "Follow"}
                     </Button>
@@ -487,25 +576,79 @@ export default function ReaderAccountPage() {
       )}
 
       {tab === "security" && (
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <UserRound className="h-5 w-5 text-[var(--brand-primary)]" aria-hidden="true" />
-            <h2 className="text-lg font-bold text-[var(--text-primary)]">
-              Active Sessions &amp; Account Privacy
-            </h2>
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <UserRound className="h-5 w-5 text-[var(--brand-primary)]" aria-hidden="true" />
+              <h2 className="text-lg font-bold text-[var(--text-primary)]">
+                Active Sessions &amp; Account Privacy
+              </h2>
+            </div>
+            {isAuthenticated && (
+              <Badge tone="navy">
+                {sessionsCount} Active {sessionsCount === 1 ? "Session" : "Sessions"}
+              </Badge>
+            )}
           </div>
           <p className="text-sm text-[var(--text-secondary)]">
             Sessions use short-lived access JWTs and rotating HttpOnly refresh tokens. You can revoke active devices or initiate DPDPA-compliant account anonymization here.
           </p>
+
+          {securityFeedback && (
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-4 py-3 text-xs font-medium text-[var(--text-primary)]">
+              {securityFeedback}
+            </div>
+          )}
+
           <div className="flex flex-wrap gap-3">
             {isAuthenticated && (
               <Button variant="outline" onClick={() => void logout()}>
                 Sign Out Current Session
               </Button>
             )}
-            <Button variant="outline">Revoke Other Sessions</Button>
-            <Button variant="destructive">Request Account Deletion</Button>
+            <Button
+              variant="outline"
+              loading={revokingAll}
+              onClick={() => void handleRevokeAllSessions()}
+            >
+              Revoke All Sessions
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setConfirmDeleteOpen((prev) => !prev);
+                setSecurityFeedback(null);
+              }}
+            >
+              Request Account Deletion
+            </Button>
           </div>
+
+          {confirmDeleteOpen && (
+            <div className="rounded-xl border border-red-300 bg-red-50/70 p-4 space-y-3 dark:border-red-900/60 dark:bg-red-950/30">
+              <p className="text-xs font-semibold text-red-900 dark:text-red-200">
+                DPDPA Account Anonymization — Type <code>DELETE</code> to permanently anonymize your profile and revoke all tokens.
+              </p>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="text"
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  placeholder="Type DELETE"
+                  className="h-9 rounded-lg border border-red-300 bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-primary)]"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  loading={deletingAccount}
+                  onClick={() => void handleDeleteAccount()}
+                >
+                  Confirm Permanent Anonymization
+                </Button>
+              </div>
+            </div>
+          )}
         </section>
       )}
     </div>

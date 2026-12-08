@@ -51,3 +51,8 @@ export const UploadAvatarSchema = z.object({
   dataBase64: z.string().min(8).max(7_500_000),
 });
 export type UploadAvatarDto = z.infer<typeof UploadAvatarSchema>;
+
+export const NewsletterSubscribeSchema = z.object({
+  email: z.string().trim().email().max(255),
+});
+export type NewsletterSubscribeDto = z.infer<typeof NewsletterSubscribeSchema>;

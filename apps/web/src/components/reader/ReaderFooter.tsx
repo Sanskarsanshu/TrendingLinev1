@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { apiClient, ApiClientError } from "@/lib/api-client";
 import { CATEGORIES } from "@/lib/mock-data";
 
 const FOOTER_VIDEO_SRC =
@@ -492,7 +493,8 @@ const READER_FOOTER_CSS = `
 
 export function ReaderFooter() {
   const [email, setEmail] = React.useState("");
-  const [subscribed, setSubscribed] = React.useState(false);
+  const [submitting, setSubmitting] = React.useState(false);
+  const [subscribeNote, setSubscribeNote] = React.useState<string | null>(null);
   const videoRef = React.useRef<HTMLVideoElement>(null);
 
   React.useEffect(() => {
@@ -522,11 +524,29 @@ export function ReaderFooter() {
     return () => io.disconnect();
   }, []);
 
-  const handleSubscribe = (e: React.FormEvent) => {
+  const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim()) return;
-    setSubscribed(true);
-    setEmail("");
+    const cleaned = email.trim();
+    if (!cleaned) return;
+    setSubmitting(true);
+    setSubscribeNote(null);
+    try {
+      const res = await apiClient.newsletter.subscribe(cleaned);
+      setSubscribeNote(
+        res.alreadySubscribed
+          ? "You are already subscribed to The Letter briefings."
+          : "Subscribed — look for our next curated dispatch in your inbox.",
+      );
+      setEmail("");
+    } catch (err) {
+      setSubscribeNote(
+        err instanceof ApiClientError
+          ? err.message
+          : "Could not complete subscription right now.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -620,7 +640,7 @@ export function ReaderFooter() {
                 <Link href="/categories/arts">Arts &amp; Architecture</Link>
               </li>
               <li>
-                <a href="#editorial-policy">Editorial Policy</a>
+                <Link href="/editorial-policy">Editorial Policy</Link>
               </li>
               <li>
                 <Link href="/auditor/login">Auditor Studio</Link>
@@ -670,7 +690,7 @@ export function ReaderFooter() {
                 autoComplete="email"
                 required
               />
-              <button type="submit" aria-label="Subscribe">
+              <button type="submit" disabled={submitting} aria-label="Subscribe">
                 <svg
                   viewBox="0 0 24 24"
                   fill="none"
@@ -684,11 +704,7 @@ export function ReaderFooter() {
                 </svg>
               </button>
             </form>
-            {subscribed && (
-              <p className="subscribe-note">
-                Briefing preferences queued — customize topics anytime in Account.
-              </p>
-            )}
+            {subscribeNote && <p className="subscribe-note">{subscribeNote}</p>}
           </div>
         </div>
 
@@ -737,8 +753,8 @@ export function ReaderFooter() {
           </div>
 
           <nav className="legal" aria-label="Legal">
-            <a href="#privacy">Privacy Notice</a>
-            <a href="#editorial-policy">Terms &amp; Policies</a>
+            <Link href="/privacy">Privacy Notice</Link>
+            <Link href="/terms">Terms &amp; Policies</Link>
             <Link href="/portal">Editorial Staff</Link>
           </nav>
         </div>

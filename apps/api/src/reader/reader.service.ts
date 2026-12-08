@@ -1,9 +1,11 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Inject,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import type { Prisma } from "@trendinglines/database";
 import {
   buildPaginationMeta,
   normalizePagination,
@@ -463,6 +465,121 @@ export class ReaderService {
     return {
       unsubscribed: true,
       email: normalizedEmail,
+    };
+  }
+
+  async anonymizeReaderAccount(userId: string) {
+    const existing = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, role: true, deletedAt: true },
+    });
+    if (!existing || existing.deletedAt !== null) {
+      throw new NotFoundException({
+        code: "USER_NOT_FOUND",
+        message: "Account not found.",
+      });
+    }
+    if (existing.role !== "READER") {
+      throw new ForbiddenException({
+        code: "STAFF_SELF_DELETE_FORBIDDEN",
+        message:
+          "Editorial and administrator accounts cannot self-delete from the reader portal.",
+      });
+    }
+
+    const now = new Date();
+    const anonymizedEmail = `deleted-${userId}@anonymized.trendinglines.local`;
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          name: "Deleted Reader",
+          email: anonymizedEmail,
+          passwordHash: null,
+          designation: null,
+          bio: null,
+          profileImageUrl: null,
+          status: "DELETED",
+          deletedAt: now,
+        },
+      });
+      await tx.session.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      await tx.refreshToken.updateMany({
+        where: { session: { userId }, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorId: userId,
+          action: "READER_ACCOUNT_ANONYMIZED",
+          entityType: "User",
+          entityId: userId,
+        },
+      });
+    });
+
+    return { deleted: true };
+  }
+
+  async subscribeNewsletter(email: string) {
+    const normalized = email.trim().toLowerCase();
+    const suppressed = await this.prisma.emailSuppression.findUnique({
+      where: { email: normalized },
+    });
+    if (suppressed) {
+      throw new BadRequestException({
+        code: "EMAIL_SUPPRESSED",
+        message:
+          "This address is currently opted out from email communications.",
+      });
+    }
+
+    const settingKey = "newsletter_subscribers";
+    const existing = await this.prisma.platformSetting.findUnique({
+      where: { key: settingKey },
+    });
+
+    const currentList: Array<{ email: string; subscribedAt: string }> =
+      Array.isArray(existing?.value)
+        ? (existing.value as Array<{ email?: unknown; subscribedAt?: unknown }>)
+            .filter(
+              (entry): entry is { email: string; subscribedAt: string } =>
+                Boolean(entry && typeof entry.email === "string"),
+            )
+            .map((entry) => ({
+              email: entry.email.trim().toLowerCase(),
+              subscribedAt:
+                typeof entry.subscribedAt === "string"
+                  ? entry.subscribedAt
+                  : new Date().toISOString(),
+            }))
+        : [];
+
+    const alreadySubscribed = currentList.some((e) => e.email === normalized);
+    if (!alreadySubscribed) {
+      currentList.push({
+        email: normalized,
+        subscribedAt: new Date().toISOString(),
+      });
+      await this.prisma.platformSetting.upsert({
+        where: { key: settingKey },
+        create: {
+          key: settingKey,
+          value: currentList as unknown as Prisma.InputJsonValue,
+        },
+        update: {
+          value: currentList as unknown as Prisma.InputJsonValue,
+        },
+      });
+    }
+
+    return {
+      subscribed: true,
+      alreadySubscribed,
     };
   }
 }
