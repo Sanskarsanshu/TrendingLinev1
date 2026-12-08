@@ -393,6 +393,11 @@ export class AuthService {
             this.logger.warn(
               `Admin OTP email delivery failed for ${this.maskEmail(user.email)}: ${errMsg}`,
             );
+            if (env.NODE_ENV === "development") {
+              this.logger.warn(
+                `[DEV FALLBACK] Admin login OTP for ${this.maskEmail(user.email)}: ${otp} (valid 10m)`,
+              );
+            }
           }
         }
 
