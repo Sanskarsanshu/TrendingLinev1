@@ -637,7 +637,7 @@ export function ReaderFooter() {
                 <Link href="/search">Search Archive</Link>
               </li>
               <li>
-                <Link href="/categories/arts">Arts &amp; Architecture</Link>
+                <Link href="/categories/arts-culture">Arts &amp; Culture</Link>
               </li>
               <li>
                 <Link href="/editorial-policy">Editorial Policy</Link>

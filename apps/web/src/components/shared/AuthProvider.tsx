@@ -126,6 +126,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = React.useCallback(async () => {
     try {
       await apiClient.auth.logout();
+    } catch {
+      // Session may already be revoked (e.g. after logout-all or account anonymization)
     } finally {
       clearClientCsrfCookie();
       setAccessToken(null);
