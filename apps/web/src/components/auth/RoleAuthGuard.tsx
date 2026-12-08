@@ -58,6 +58,7 @@ export function RoleAuthGuard({
 
     if (
       allowedRoles.includes(user.role) &&
+      user.role !== "SUPER_ADMIN" &&
       requirePasswordChangePath &&
       user.mustChangePassword &&
       pathname !== requirePasswordChangePath

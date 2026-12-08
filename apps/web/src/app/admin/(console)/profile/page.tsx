@@ -170,6 +170,7 @@ export default function AdminProfilePage() {
         currentPassword,
         newPassword,
       });
+      await refreshSession();
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");

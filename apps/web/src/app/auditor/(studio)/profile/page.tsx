@@ -172,6 +172,7 @@ export default function AuditorProfilePage() {
         currentPassword,
         newPassword,
       });
+      await refreshSession();
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
@@ -242,6 +243,30 @@ export default function AuditorProfilePage() {
 
   return (
     <div className="grid gap-4 pb-4">
+      {user?.mustChangePassword && (
+        <div
+          role="status"
+          className="cb-pane flex flex-wrap items-center justify-between gap-3 border border-[var(--cb-warn)]/40 bg-[var(--cb-glass-2)] px-5 py-4"
+        >
+          <div className="min-w-0 space-y-1">
+            <p className="text-sm font-semibold text-[var(--cb-text)]">
+              {user.role === "SUPER_ADMIN"
+                ? "Bootstrap Password Rotation Recommended"
+                : "Temporary Password Update Required"}
+            </p>
+            <p className="cb-faint text-xs leading-relaxed">
+              {user.role === "SUPER_ADMIN"
+                ? "Your Super Admin account is still using its initial bootstrap password. Rotate it below when ready to secure your studio access."
+                : "Set a new personal password below to unlock Overview, Articles, Compose, Comment Moderation, and Studio Settings."}
+            </p>
+          </div>
+          <a href="#change-password" className="cb-btn cb-btn-ink cb-btn-sm shrink-0">
+            <KeyRound size={14} aria-hidden="true" />
+            Update Password
+          </a>
+        </div>
+      )}
+
       {/* Top Identity & Circular Cropper Card */}
       <section className="cb-pane grid gap-5 p-5 max-sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -370,7 +395,10 @@ export default function AuditorProfilePage() {
         </form>
 
         {/* Password Change & Reset Request */}
-        <section className="cb-pane flex flex-col justify-between gap-4 p-5 max-sm:p-4 lg:col-span-6">
+        <section
+          id="change-password"
+          className="cb-pane flex flex-col justify-between gap-4 p-5 max-sm:p-4 lg:col-span-6"
+        >
           <form
             onSubmit={(e) => void handleChangePassword(e)}
             className="space-y-4"
