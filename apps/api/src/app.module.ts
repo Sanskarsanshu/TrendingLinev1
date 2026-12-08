@@ -3,7 +3,7 @@ import { APP_GUARD } from "@nestjs/core";
 import { AdminModule } from "./admin/admin.module";
 import { AdsModule } from "./ads/ads.module";
 import { AuditModule } from "./audit/audit.module";
-import { AuditorModule } from "./auditor/auditor.module";
+import { EditorModule } from "./editor/editor.module";
 import { AuthModule } from "./auth/auth.module";
 import { CommentsModule } from "./comments/comments.module";
 import { JwtAuthGuard } from "./common/guards/jwt-auth.guard";
@@ -28,7 +28,7 @@ import { WorkersModule } from "./workers/workers.module";
     CommentsModule,
     NotificationsModule,
     ReaderModule,
-    AuditorModule,
+    EditorModule,
     AdsModule,
     MediaModule,
     WorkersModule,

@@ -36,7 +36,7 @@ export default function TermsPage() {
       <div className="prose dark:prose-invert max-w-none text-[var(--text-primary)]">
         <h2>1. Reader Accounts &amp; Conduct</h2>
         <p>
-          Readers must verify their email address before participating in discussions. Comments containing harassment, impersonation, automated spam, or malicious links may be hidden by scoped section Auditors or escalated to the Super Admin Moderation Desk.
+          Readers must verify their email address before participating in discussions. Comments containing harassment, impersonation, automated spam, or malicious links may be hidden by scoped section Editors or escalated to the Super Admin Moderation Desk.
         </p>
 
         <h2>2. Moderation &amp; Appeals</h2>

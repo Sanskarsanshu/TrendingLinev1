@@ -1,12 +1,12 @@
 import {
   AD_PLACEMENT_SLOTS,
   ARTICLE_STATUSES,
-  AUDITOR_PERMISSIONS,
+  EDITOR_PERMISSIONS,
   MODERATION_CASE_STATUSES,
 } from "@trendinglines/shared-types";
 import { z } from "zod";
 
-export const CreateAuditorSchema = z
+export const CreateEditorSchema = z
   .object({
     name: z.string().trim().min(2).max(150),
     email: z.string().trim().email().max(255),
@@ -19,20 +19,20 @@ export const CreateAuditorSchema = z
     confirmPassword: z.string().optional(),
     requirePasswordChange: z.boolean().optional().default(false),
     categoryIds: z.array(z.string().uuid()).min(1),
-    permissions: z.array(z.enum(AUDITOR_PERMISSIONS)).min(1),
+    permissions: z.array(z.enum(EDITOR_PERMISSIONS)).min(1),
   })
   .refine(
     (d) => !d.password || !d.confirmPassword || d.password === d.confirmPassword,
     { message: "Passwords do not match.", path: ["confirmPassword"] },
   );
-export type CreateAuditorDto = z.infer<typeof CreateAuditorSchema>;
+export type CreateEditorDto = z.infer<typeof CreateEditorSchema>;
 
-export const UpdateAuditorPermissionsSchema = z.object({
+export const UpdateEditorPermissionsSchema = z.object({
   categoryIds: z.array(z.string().uuid()).optional(),
-  permissions: z.array(z.enum(AUDITOR_PERMISSIONS)).min(1),
+  permissions: z.array(z.enum(EDITOR_PERMISSIONS)).min(1),
 });
-export type UpdateAuditorPermissionsDto = z.infer<
-  typeof UpdateAuditorPermissionsSchema
+export type UpdateEditorPermissionsDto = z.infer<
+  typeof UpdateEditorPermissionsSchema
 >;
 
 export const UpdateReaderStatusSchema = z.object({

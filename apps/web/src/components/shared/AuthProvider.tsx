@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import type { AuditorPermissionKey } from "@trendinglines/shared-types";
+import type { EditorPermissionKey } from "@trendinglines/shared-types";
 import {
   apiClient,
   setAccessToken,
@@ -12,7 +12,7 @@ import {
 
 interface AuthContextValue {
   user: AuthUserSummary | null;
-  permissions: AuditorPermissionKey[];
+  permissions: EditorPermissionKey[];
   assignedCategories: Array<{ id: string; name: string; slug: string }>;
   isAuthenticated: boolean;
   isLoading: boolean;
@@ -53,7 +53,7 @@ function ensureClientCsrfCookie(token?: string): void {
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = React.useState<AuthUserSummary | null>(null);
-  const [permissions, setPermissions] = React.useState<AuditorPermissionKey[]>([]);
+  const [permissions, setPermissions] = React.useState<EditorPermissionKey[]>([]);
   const [assignedCategories, setAssignedCategories] = React.useState<
     Array<{ id: string; name: string; slug: string }>
   >([]);

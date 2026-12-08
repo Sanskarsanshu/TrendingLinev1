@@ -646,7 +646,7 @@ export function ReaderFooter() {
                 <a href="/rss.xml">RSS Feed</a>
               </li>
               <li>
-                <Link href="/auditor/login">Auditor Studio</Link>
+                <Link href="/editor/login">Editor Studio</Link>
               </li>
               <li>
                 <Link href="/admin/login">Admin Console</Link>

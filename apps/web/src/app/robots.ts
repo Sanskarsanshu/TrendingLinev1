@@ -10,8 +10,8 @@ export default function robots(): MetadataRoute.Robots {
         disallow: [
           "/admin",
           "/admin/",
-          "/auditor",
-          "/auditor/",
+          "/editor",
+          "/editor/",
           "/account",
           "/portal",
           "/login",

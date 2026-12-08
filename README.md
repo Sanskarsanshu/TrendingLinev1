@@ -3,8 +3,8 @@
 A production-grade, role-based digital news and editorial publishing platform with three clearly separated experiences backed by one modular API and PostgreSQL database:
 
 1. **Reader Portal (`/`, `/account`)** — Editorial homepage, category browsing, full-text search, personalized recommendations, category & creator subscriptions, comments, bookmarks, and notifications.
-2. **Auditor Portal (`/auditor`)** — Super-Admin-provisioned editorial studio with category-scoped publishing, TipTap rich editor, revisions, scheduling, comment moderation, and suspicious-user escalation.
-3. **Super Admin Portal (`/admin`)** — Single Super Admin control center managing readers, auditors, taxonomy, global content, moderation cases, advertisements, email delivery, analytics, and append-only audit logs.
+2. **Editor Portal (`/editor`)** — Super-Admin-provisioned editorial studio with category-scoped publishing, TipTap rich editor, revisions, scheduling, comment moderation, and suspicious-user escalation.
+3. **Super Admin Portal (`/admin`)** — Single Super Admin control center managing readers, editors, taxonomy, global content, moderation cases, advertisements, email delivery, analytics, and append-only audit logs.
 
 ---
 

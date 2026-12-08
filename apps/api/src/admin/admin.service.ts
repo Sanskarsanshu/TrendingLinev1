@@ -20,11 +20,11 @@ import type {
   BanReaderDto,
   CategoryUpsertDto,
   CreateAdvertisementDto,
-  CreateAuditorDto,
+  CreateEditorDto,
   CreateTagDto,
   ResolveModerationCaseDto,
   UpdateAdvertisementDto,
-  UpdateAuditorPermissionsDto,
+  UpdateEditorPermissionsDto,
   UpdateReaderStatusDto,
   UpdateSettingsDto,
 } from "./admin.dto";
@@ -37,8 +37,8 @@ export class AdminService {
     @Inject(AuditService) private readonly auditService: AuditService,
   ) {}
 
-  async createAuditor(
-    dto: CreateAuditorDto,
+  async createEditor(
+    dto: CreateEditorDto,
     adminId: string,
     ip?: string | null,
   ) {
@@ -64,32 +64,32 @@ export class AdminService {
     const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
 
     const created = await this.prisma.$transaction(async (tx) => {
-      const auditor = await tx.user.create({
+      const editor = await tx.user.create({
         data: {
           name: dto.name,
           email,
-          role: "AUDITOR",
+          role: "EDITOR",
           status: passwordHash ? "ACTIVE" : "PENDING_VERIFICATION",
           ...(passwordHash
             ? { passwordHash, emailVerifiedAt: new Date() }
             : {}),
-          designation: dto.designation ?? "Editorial Auditor",
+          designation: dto.designation ?? "Editorial Editor",
           mustChangePassword: passwordHash
             ? Boolean(dto.requirePasswordChange)
             : true,
         },
       });
 
-      await tx.auditorCategoryAssignment.createMany({
+      await tx.editorCategoryAssignment.createMany({
         data: dto.categoryIds.map((categoryId) => ({
-          auditorId: auditor.id,
+          editorId: editor.id,
           categoryId,
         })),
       });
 
-      await tx.auditorPermission.createMany({
+      await tx.editorPermission.createMany({
         data: dto.permissions.map((permission) => ({
-          auditorId: auditor.id,
+          editorId: editor.id,
           permission,
         })),
       });
@@ -97,7 +97,7 @@ export class AdminService {
       if (tokenHash) {
         await tx.passwordResetToken.create({
           data: {
-            userId: auditor.id,
+            userId: editor.id,
             tokenHash,
             purpose: "INVITE",
             expiresAt,
@@ -105,12 +105,12 @@ export class AdminService {
         });
       }
 
-      return auditor;
+      return editor;
     });
 
     await this.auditService.record({
       actorId: adminId,
-      action: "AUDITOR_PROVISIONED",
+      action: "EDITOR_PROVISIONED",
       entityType: "User",
       entityId: created.id,
       metadata: {
@@ -123,7 +123,7 @@ export class AdminService {
 
     const env = loadEnv();
     return {
-      auditor: {
+      editor: {
         id: created.id,
         name: created.name,
         email: created.email,
@@ -138,9 +138,9 @@ export class AdminService {
     };
   }
 
-  async listAuditors() {
+  async listEditors() {
     return this.prisma.user.findMany({
-      where: { role: "AUDITOR", deletedAt: null },
+      where: { role: "EDITOR", deletedAt: null },
       orderBy: { createdAt: "desc" },
       select: {
         id: true,
@@ -150,42 +150,42 @@ export class AdminService {
         status: true,
         lastLoginAt: true,
         createdAt: true,
-        auditorPermissions: { select: { permission: true } },
-        auditorCategoryAssignments: {
+        editorPermissions: { select: { permission: true } },
+        editorCategoryAssignments: {
           include: { category: { select: { id: true, name: true, slug: true } } },
         },
       },
     });
   }
 
-  async updateAuditorPermissions(
-    auditorId: string,
-    dto: UpdateAuditorPermissionsDto,
+  async updateEditorPermissions(
+    editorId: string,
+    dto: UpdateEditorPermissionsDto,
     adminId: string,
     ip?: string | null,
   ) {
-    const auditor = await this.prisma.user.findFirst({
-      where: { id: auditorId, role: "AUDITOR", deletedAt: null },
+    const editor = await this.prisma.user.findFirst({
+      where: { id: editorId, role: "EDITOR", deletedAt: null },
     });
-    if (!auditor) {
+    if (!editor) {
       throw new NotFoundException({
-        code: "AUDITOR_NOT_FOUND",
-        message: "Auditor account not found.",
+        code: "EDITOR_NOT_FOUND",
+        message: "Editor account not found.",
       });
     }
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.auditorPermission.deleteMany({ where: { auditorId } });
-      await tx.auditorPermission.createMany({
-        data: dto.permissions.map((permission) => ({ auditorId, permission })),
+      await tx.editorPermission.deleteMany({ where: { editorId } });
+      await tx.editorPermission.createMany({
+        data: dto.permissions.map((permission) => ({ editorId, permission })),
       });
 
       if (dto.categoryIds) {
-        await tx.auditorCategoryAssignment.deleteMany({ where: { auditorId } });
+        await tx.editorCategoryAssignment.deleteMany({ where: { editorId } });
         if (dto.categoryIds.length > 0) {
-          await tx.auditorCategoryAssignment.createMany({
+          await tx.editorCategoryAssignment.createMany({
             data: dto.categoryIds.map((categoryId) => ({
-              auditorId,
+              editorId,
               categoryId,
             })),
           });
@@ -195,9 +195,9 @@ export class AdminService {
 
     await this.auditService.record({
       actorId: adminId,
-      action: "AUDITOR_PERMISSIONS_UPDATED",
+      action: "EDITOR_PERMISSIONS_UPDATED",
       entityType: "User",
-      entityId: auditorId,
+      entityId: editorId,
       metadata: {
         permissions: dto.permissions,
         categoryIds: dto.categoryIds,
@@ -208,23 +208,23 @@ export class AdminService {
     return { updated: true };
   }
 
-  async suspendAuditor(auditorId: string, adminId: string, ip?: string | null) {
-    const auditor = await this.prisma.user.findFirst({
-      where: { id: auditorId, role: "AUDITOR", deletedAt: null },
+  async suspendEditor(editorId: string, adminId: string, ip?: string | null) {
+    const editor = await this.prisma.user.findFirst({
+      where: { id: editorId, role: "EDITOR", deletedAt: null },
     });
-    if (!auditor) {
+    if (!editor) {
       throw new NotFoundException({
-        code: "AUDITOR_NOT_FOUND",
-        message: "Auditor account not found.",
+        code: "EDITOR_NOT_FOUND",
+        message: "Editor account not found.",
       });
     }
 
-    await this.revokeUserSessionsAndSetStatus(auditorId, "SUSPENDED");
+    await this.revokeUserSessionsAndSetStatus(editorId, "SUSPENDED");
     await this.auditService.record({
       actorId: adminId,
-      action: "AUDITOR_SUSPENDED",
+      action: "EDITOR_SUSPENDED",
       entityType: "User",
-      entityId: auditorId,
+      entityId: editorId,
       ip,
     });
 
@@ -491,7 +491,7 @@ export class AdminService {
 
     const [
       readerCount,
-      auditorCount,
+      editorCount,
       publishedArticles,
       draftArticles,
       recentViews,
@@ -499,7 +499,7 @@ export class AdminService {
       queuedEmailJobs,
     ] = await Promise.all([
       this.prisma.user.count({ where: { role: "READER", deletedAt: null } }),
-      this.prisma.user.count({ where: { role: "AUDITOR", deletedAt: null } }),
+      this.prisma.user.count({ where: { role: "EDITOR", deletedAt: null } }),
       this.prisma.article.count({
         where: { status: "PUBLISHED", deletedAt: null },
       }),
@@ -519,7 +519,7 @@ export class AdminService {
       range,
       kpis: {
         readers: readerCount,
-        auditors: auditorCount,
+        editors: editorCount,
         publishedArticles,
         draftArticles,
         recentViews,

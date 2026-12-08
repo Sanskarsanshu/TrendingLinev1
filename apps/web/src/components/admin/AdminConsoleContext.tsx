@@ -10,8 +10,8 @@ export interface AdminConsoleContextValue {
   setRange: (next: DashboardRange) => void;
   openModerationCount: number;
   setOpenModerationCount: React.Dispatch<React.SetStateAction<number>>;
-  auditorCount: number;
-  setAuditorCount: React.Dispatch<React.SetStateAction<number>>;
+  editorCount: number;
+  setEditorCount: React.Dispatch<React.SetStateAction<number>>;
   avatarUrl: string | null;
   setAvatarUrl: (url: string | null) => void;
   notify: (message: string) => void;

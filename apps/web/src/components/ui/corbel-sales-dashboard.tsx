@@ -614,7 +614,7 @@ export const CORBEL_STYLE = `
 `;
 
 /* =========================================================================
-   Small reusable primitives (exported so TrendingLines Auditor Studio shares them)
+   Small reusable primitives (exported so TrendingLines Editor Studio shares them)
    ========================================================================= */
 export function CorbelLogo({ className = "" }: { className?: string }) {
   return (

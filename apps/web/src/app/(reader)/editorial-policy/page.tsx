@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/Badge";
 export const metadata: Metadata = {
   title: "Editorial & Corrections Policy",
   description:
-    "How TrendingLines Auditors verify reporting, issue transparent corrections, and separate advertising from newsroom decisions.",
+    "How TrendingLines Editors verify reporting, issue transparent corrections, and separate advertising from newsroom decisions.",
 };
 
 export default function EditorialPolicyPage() {
@@ -34,9 +34,9 @@ export default function EditorialPolicyPage() {
       </header>
 
       <div className="prose dark:prose-invert max-w-none text-[var(--text-primary)]">
-        <h2>1. Scoped Auditor Accountability</h2>
+        <h2>1. Scoped Editor Accountability</h2>
         <p>
-          Every story published on TrendingLines is authored and reviewed by credentialed section Auditors operating strictly within their assigned subject domains and audited permissions. Every edit creates an immutable revision record.
+          Every story published on TrendingLines is authored and reviewed by credentialed section Editors operating strictly within their assigned subject domains and audited permissions. Every edit creates an immutable revision record.
         </p>
 
         <h2>2. Separation of News &amp; Advertising</h2>

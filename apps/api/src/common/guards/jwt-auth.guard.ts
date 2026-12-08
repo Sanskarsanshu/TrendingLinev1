@@ -7,7 +7,7 @@ import {
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import type {
-  AuditorPermissionKey,
+  EditorPermissionKey,
   JwtAccessPayload,
   UserRole,
 } from "@trendinglines/shared-types";
@@ -87,8 +87,8 @@ export class JwtAuthGuard implements CanActivate {
       include: {
         user: {
           include: {
-            auditorPermissions: true,
-            auditorCategoryAssignments: true,
+            editorPermissions: true,
+            editorCategoryAssignments: true,
           },
         },
       },
@@ -122,10 +122,10 @@ export class JwtAuthGuard implements CanActivate {
       role: session.user.role as UserRole,
       sessionId: session.id,
       mfaVerified: !session.user.mfaEnabled || Boolean(payload.mfaVerified),
-      permissions: session.user.auditorPermissions.map(
-        (p: { permission: string }) => p.permission as AuditorPermissionKey,
+      permissions: session.user.editorPermissions.map(
+        (p: { permission: string }) => p.permission as EditorPermissionKey,
       ),
-      assignedCategoryIds: session.user.auditorCategoryAssignments.map(
+      assignedCategoryIds: session.user.editorCategoryAssignments.map(
         (c: { categoryId: string }) => c.categoryId,
       ),
     };

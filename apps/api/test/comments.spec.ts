@@ -47,7 +47,7 @@ describe("CommentsService Depth, Edit Window & Moderation Delete", () => {
     ).rejects.toThrow(ForbiddenException);
   });
 
-  it("allows scoped auditor to remove comment in assigned category and blocks outside category", async () => {
+  it("allows scoped editor to remove comment in assigned category and blocks outside category", async () => {
     const updateMock = vi.fn().mockResolvedValue({ id: "c-1", status: "REMOVED" });
     const prisma = {
       comment: {
@@ -63,11 +63,11 @@ describe("CommentsService Depth, Edit Window & Moderation Delete", () => {
 
     const service = new CommentsService(prisma);
 
-    const outOfScopeAuditor: AuthenticatedPrincipal = {
+    const outOfScopeEditor: AuthenticatedPrincipal = {
       id: "aud-1",
       email: "a@tl.local",
       name: "Aud",
-      role: "AUDITOR",
+      role: "EDITOR",
       sessionId: "s-1",
       mfaVerified: true,
       permissions: ["comment:moderate_assigned"],
@@ -75,15 +75,15 @@ describe("CommentsService Depth, Edit Window & Moderation Delete", () => {
     };
 
     await expect(
-      service.deleteComment("c-1", outOfScopeAuditor),
+      service.deleteComment("c-1", outOfScopeEditor),
     ).rejects.toThrow(ForbiddenException);
 
-    const scopedAuditor: AuthenticatedPrincipal = {
-      ...outOfScopeAuditor,
+    const scopedEditor: AuthenticatedPrincipal = {
+      ...outOfScopeEditor,
       assignedCategoryIds: ["cat-tech"],
     };
 
-    const result = await service.deleteComment("c-1", scopedAuditor);
+    const result = await service.deleteComment("c-1", scopedEditor);
     expect(result).toEqual({ deleted: true });
     expect(updateMock).toHaveBeenCalledOnce();
   });

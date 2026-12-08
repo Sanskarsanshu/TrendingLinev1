@@ -76,7 +76,7 @@ export default function AdminModerationPage() {
               id: mc.id,
               reportedUser: mc.reportedUser.name,
               reportedEmail: mc.reportedUser.email,
-              reportedByAuditor: mc.reporter.name,
+              reportedByEditor: mc.reporter.name,
               articleTitle: "Escalated platform report",
               commentSnippet: mc.description,
               reason: mc.reason,
@@ -100,7 +100,7 @@ export default function AdminModerationPage() {
         (!q ||
           mc.reportedUser.toLowerCase().includes(q) ||
           mc.reason.toLowerCase().includes(q) ||
-          mc.reportedByAuditor.toLowerCase().includes(q) ||
+          mc.reportedByEditor.toLowerCase().includes(q) ||
           mc.id.toLowerCase().includes(q)),
     );
   }, [cases, searchQuery, statusFilter]);
@@ -117,7 +117,7 @@ export default function AdminModerationPage() {
         [
           "CaseId",
           "ReportedUser",
-          "ReportedByAuditor",
+          "ReportedByEditor",
           "Reason",
           "Severity",
           "Status",
@@ -126,7 +126,7 @@ export default function AdminModerationPage() {
           [
             mc.id,
             `"${mc.reportedUser}"`,
-            `"${mc.reportedByAuditor}"`,
+            `"${mc.reportedByEditor}"`,
             `"${mc.reason}"`,
             mc.severity,
             mc.status,
@@ -180,7 +180,7 @@ export default function AdminModerationPage() {
             Moderation Center
           </h1>
           <p className="mt-2 text-[13px] text-[color:var(--bjork-text-muted)]">
-            Inspect auditor escalations, examine flagged comment evidence, and
+            Inspect editor escalations, examine flagged comment evidence, and
             enforce suspensions or permanent bans.
           </p>
         </div>
@@ -286,7 +286,7 @@ export default function AdminModerationPage() {
                   <p className="text-[12px] text-[color:var(--bjork-text-muted)]">
                     Escalated by{" "}
                     <strong className="font-medium text-[color:var(--bjork-text-medium)]">
-                      {mc.reportedByAuditor}
+                      {mc.reportedByEditor}
                     </strong>{" "}
                     · {mc.createdAt}
                   </p>
@@ -367,7 +367,7 @@ export default function AdminModerationPage() {
 
                 <div>
                   <p className="font-mono text-[10.5px] uppercase tracking-[0.1em] text-[color:var(--bjork-text-soft)]">
-                    Auditor Evidence Summary
+                    Editor Evidence Summary
                   </p>
                   <p className="mt-1 leading-relaxed text-[color:var(--bjork-text-medium)]">
                     {selected.evidenceSummary}

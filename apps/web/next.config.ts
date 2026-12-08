@@ -24,7 +24,7 @@ const cspDirectives = [
 
 const NOINDEX_ROUTES = [
   "/admin/:path*",
-  "/auditor/:path*",
+  "/editor/:path*",
   "/portal",
   "/account",
   "/login",

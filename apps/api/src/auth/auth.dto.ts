@@ -52,9 +52,9 @@ export const ToggleEmailOtpMfaSchema = z.object({
 });
 export type ToggleEmailOtpMfaDto = z.infer<typeof ToggleEmailOtpMfaSchema>;
 
-export const AcceptAuditorInviteSchema = z.object({
+export const AcceptEditorInviteSchema = z.object({
   token: z.string().min(16),
   password: z.string().min(12).max(128),
   name: z.string().trim().min(2).max(150).optional(),
 });
-export type AcceptAuditorInviteDto = z.infer<typeof AcceptAuditorInviteSchema>;
+export type AcceptEditorInviteDto = z.infer<typeof AcceptEditorInviteSchema>;

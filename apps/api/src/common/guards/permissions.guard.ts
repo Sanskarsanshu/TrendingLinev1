@@ -6,7 +6,7 @@ import {
   type ExecutionContext,
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
-import type { AuditorPermissionKey } from "@trendinglines/shared-types";
+import type { EditorPermissionKey } from "@trendinglines/shared-types";
 import {
   PERMISSIONS_KEY,
   type AuthenticatedPrincipal,
@@ -17,7 +17,7 @@ export class PermissionsGuard implements CanActivate {
   constructor(@Inject(Reflector) private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
-    const required = this.reflector.getAllAndOverride<AuditorPermissionKey[]>(
+    const required = this.reflector.getAllAndOverride<EditorPermissionKey[]>(
       PERMISSIONS_KEY,
       [context.getHandler(), context.getClass()],
     );

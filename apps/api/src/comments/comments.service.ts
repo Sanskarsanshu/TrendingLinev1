@@ -290,12 +290,12 @@ export class CommentsService {
 
     const isOwner = comment.userId === principal.id;
     const isAdmin = principal.role === "SUPER_ADMIN";
-    const isScopedAuditor =
-      principal.role === "AUDITOR" &&
+    const isScopedEditor =
+      principal.role === "EDITOR" &&
       principal.permissions.includes("comment:moderate_assigned") &&
       principal.assignedCategoryIds.includes(comment.article.primaryCategoryId);
 
-    if (!isOwner && !isAdmin && !isScopedAuditor) {
+    if (!isOwner && !isAdmin && !isScopedEditor) {
       throw new ForbiddenException({
         code: "FORBIDDEN_COMMENT_DELETE",
         message: "You do not have permission to remove this comment.",

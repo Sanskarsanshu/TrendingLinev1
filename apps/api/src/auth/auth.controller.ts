@@ -24,7 +24,7 @@ import {
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe";
 import { loadEnv } from "../config/env";
 import {
-  AcceptAuditorInviteSchema,
+  AcceptEditorInviteSchema,
   ChangePasswordSchema,
   ForgotPasswordSchema,
   LoginSchema,
@@ -33,7 +33,7 @@ import {
   ResetPasswordSchema,
   ToggleEmailOtpMfaSchema,
   VerifyEmailSchema,
-  type AcceptAuditorInviteDto,
+  type AcceptEditorInviteDto,
   type ChangePasswordDto,
   type ForgotPasswordDto,
   type LoginDto,
@@ -179,14 +179,14 @@ export class AuthController {
   }
 
   @Public()
-  @Post("auditor/accept-invite")
+  @Post("editor/accept-invite")
   @HttpCode(HttpStatus.OK)
-  acceptAuditorInvite(
-    @Body(new ZodValidationPipe(AcceptAuditorInviteSchema))
-    dto: AcceptAuditorInviteDto,
+  acceptEditorInvite(
+    @Body(new ZodValidationPipe(AcceptEditorInviteSchema))
+    dto: AcceptEditorInviteDto,
     @Req() req: Request,
   ) {
-    return this.authService.acceptAuditorInvite(dto, { ip: req.ip });
+    return this.authService.acceptEditorInvite(dto, { ip: req.ip });
   }
 
   @Post("mfa/setup")

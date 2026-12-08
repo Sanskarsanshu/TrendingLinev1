@@ -4,9 +4,9 @@ import { MeridianStaffPortal } from "@/components/portal/MeridianStaffPortal";
 export const metadata: Metadata = {
   title: "Editorial & Governance Portal",
   description:
-    "Unified gateway to TrendingLines Super Admin Login and Auditor Studio Login.",
+    "Unified gateway to TrendingLines Super Admin Login and Editor Studio Login.",
 };
 
 export default function StaffPortalPage() {
-  return <MeridianStaffPortal defaultRole="auditor" />;
+  return <MeridianStaffPortal defaultRole="editor" />;
 }

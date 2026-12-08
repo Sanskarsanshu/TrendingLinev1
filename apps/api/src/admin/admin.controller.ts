@@ -27,22 +27,22 @@ import {
   BanReaderSchema,
   CategoryUpsertSchema,
   CreateAdvertisementSchema,
-  CreateAuditorSchema,
+  CreateEditorSchema,
   CreateTagSchema,
   ResolveModerationCaseSchema,
   UpdateAdvertisementSchema,
-  UpdateAuditorPermissionsSchema,
+  UpdateEditorPermissionsSchema,
   UpdateReaderStatusSchema,
   UpdateSettingsSchema,
   type AdminUpdateArticleDto,
   type BanReaderDto,
   type CategoryUpsertDto,
   type CreateAdvertisementDto,
-  type CreateAuditorDto,
+  type CreateEditorDto,
   type CreateTagDto,
   type ResolveModerationCaseDto,
   type UpdateAdvertisementDto,
-  type UpdateAuditorPermissionsDto,
+  type UpdateEditorPermissionsDto,
   type UpdateReaderStatusDto,
   type UpdateSettingsDto,
 } from "./admin.dto";
@@ -56,39 +56,39 @@ export class AdminController {
     @Inject(AdminService) private readonly adminService: AdminService,
   ) {}
 
-  @Post("auditors")
-  createAuditor(
-    @Body(new ZodValidationPipe(CreateAuditorSchema)) dto: CreateAuditorDto,
+  @Post("editors")
+  createEditor(
+    @Body(new ZodValidationPipe(CreateEditorSchema)) dto: CreateEditorDto,
     @CurrentUser() admin: AuthenticatedPrincipal,
     @Req() req: Request,
   ) {
-    return this.adminService.createAuditor(dto, admin.id, req.ip);
+    return this.adminService.createEditor(dto, admin.id, req.ip);
   }
 
-  @Get("auditors")
-  listAuditors() {
-    return this.adminService.listAuditors();
+  @Get("editors")
+  listEditors() {
+    return this.adminService.listEditors();
   }
 
-  @Patch("auditors/:id/permissions")
-  updateAuditorPermissions(
+  @Patch("editors/:id/permissions")
+  updateEditorPermissions(
     @Param("id", ParseUUIDPipe) id: string,
-    @Body(new ZodValidationPipe(UpdateAuditorPermissionsSchema))
-    dto: UpdateAuditorPermissionsDto,
+    @Body(new ZodValidationPipe(UpdateEditorPermissionsSchema))
+    dto: UpdateEditorPermissionsDto,
     @CurrentUser() admin: AuthenticatedPrincipal,
     @Req() req: Request,
   ) {
-    return this.adminService.updateAuditorPermissions(id, dto, admin.id, req.ip);
+    return this.adminService.updateEditorPermissions(id, dto, admin.id, req.ip);
   }
 
-  @Post("auditors/:id/suspend")
+  @Post("editors/:id/suspend")
   @HttpCode(HttpStatus.OK)
-  suspendAuditor(
+  suspendEditor(
     @Param("id", ParseUUIDPipe) id: string,
     @CurrentUser() admin: AuthenticatedPrincipal,
     @Req() req: Request,
   ) {
-    return this.adminService.suspendAuditor(id, admin.id, req.ip);
+    return this.adminService.suspendEditor(id, admin.id, req.ip);
   }
 
   @Get("users")

@@ -846,7 +846,7 @@ export function ArticleDetailClient({
               </button>
             </div>
 
-            {/* Comments & Auditor Reply Distinction */}
+            {/* Comments & Editor Reply Distinction */}
             <section id="comments" className="space-y-5 pt-4">
               <h2 className="font-serif text-2xl font-semibold text-[var(--text-primary)]">
                 Discussion ({comments.length})
@@ -915,7 +915,7 @@ export function ArticleDetailClient({
                                   className="h-3 w-3"
                                   aria-hidden="true"
                                 />
-                                Auditor Reply
+                                Editor Reply
                               </Badge>
                             )}
                             <span className="text-[11px] text-[var(--text-muted)]">

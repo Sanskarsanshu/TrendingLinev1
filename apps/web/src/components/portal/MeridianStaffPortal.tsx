@@ -5,7 +5,7 @@ import Link from "next/link";
 import { KeyRound, ShieldCheck } from "lucide-react";
 
 export interface MeridianStaffPortalProps {
-  defaultRole?: "auditor" | "admin";
+  defaultRole?: "editor" | "admin";
 }
 
 const VIDEO_SRC =
@@ -241,7 +241,7 @@ const MERIDIAN_CSS = `
 `;
 
 export function MeridianStaffPortal({
-  defaultRole = "auditor",
+  defaultRole = "editor",
 }: MeridianStaffPortalProps) {
   const videoRef = React.useRef<HTMLVideoElement>(null);
   const [year, setYear] = React.useState(2026);
@@ -360,7 +360,7 @@ export function MeridianStaffPortal({
             proceed directly to authentication.
           </p>
 
-          {/* Direct Links to Dedicated Admin & Auditor Login Portals */}
+          {/* Direct Links to Dedicated Admin & Editor Login Portals */}
           <div
             className="meridian-actions"
             role="group"
@@ -375,11 +375,11 @@ export function MeridianStaffPortal({
             </Link>
 
             <Link
-              href="/auditor/login"
+              href="/editor/login"
               className="meridian-btn meridian-btn-outline"
             >
               <KeyRound size={15} aria-hidden="true" />
-              Auditor Login
+              Editor Login
             </Link>
           </div>
 

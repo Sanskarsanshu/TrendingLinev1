@@ -46,7 +46,7 @@ import {
 } from "@/components/ui/app-dashboard-shell-utils/app-block-kit";
 import { AdminConsoleContext } from "@/components/admin/AdminConsoleContext";
 import { apiClient } from "@/lib/api-client";
-import { AUDITOR_ACCOUNTS, MODERATION_CASES } from "@/lib/mock-data";
+import { EDITOR_ACCOUNTS, MODERATION_CASES } from "@/lib/mock-data";
 import { cn } from "@/lib/utils";
 
 interface NavItemDef {
@@ -79,8 +79,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const [openModerationCount, setOpenModerationCount] = React.useState(() =>
     MODERATION_CASES.filter((c) => c.status === "PENDING").length,
   );
-  const [auditorCount, setAuditorCount] = React.useState(
-    AUDITOR_ACCOUNTS.length,
+  const [editorCount, setEditorCount] = React.useState(
+    EDITOR_ACCOUNTS.length,
   );
   const [avatarUrl, setAvatarUrlState] = React.useState<string | null>(null);
   const [toasts, setToasts] = React.useState<{ id: number; text: string }[]>(
@@ -131,9 +131,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     if (!isAuthenticated) return;
     apiClient.admin
-      .listAuditors()
+      .listEditors()
       .then((list) => {
-        if (list.length > 0) setAuditorCount(list.length);
+        if (list.length > 0) setEditorCount(list.length);
       })
       .catch(() => undefined);
 
@@ -208,13 +208,13 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       return;
     }
     const csv = [
-      ["Portal", "Route", "Auditors", "OpenEscalations", "ExportedAt"].join(
+      ["Portal", "Route", "Editors", "OpenEscalations", "ExportedAt"].join(
         ",",
       ),
       [
         "TrendingLines Super Admin",
         pathname,
-        auditorCount,
+        editorCount,
         openModerationCount,
         new Date().toISOString(),
       ].join(","),
@@ -254,11 +254,11 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           icon: LayoutDashboard,
         },
         {
-          id: "auditors",
-          label: "Auditors",
-          href: "/admin/auditors",
+          id: "editors",
+          label: "Editors",
+          href: "/admin/editors",
           icon: UserCog,
-          badge: String(auditorCount),
+          badge: String(editorCount),
         },
         {
           id: "readers",
@@ -587,8 +587,8 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       setRange,
       openModerationCount,
       setOpenModerationCount,
-      auditorCount,
-      setAuditorCount,
+      editorCount,
+      setEditorCount,
       avatarUrl,
       setAvatarUrl,
       notify,
@@ -599,7 +599,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       range,
       setRange,
       openModerationCount,
-      auditorCount,
+      editorCount,
       avatarUrl,
       setAvatarUrl,
       notify,
@@ -746,7 +746,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                           {openModerationCount} moderation escalations pending
                         </p>
                         <p className="text-[11.5px] text-[color:var(--bjork-text-muted)]">
-                          Review auditor flags in Moderation Center
+                          Review editor flags in Moderation Center
                         </p>
                       </Link>
                       <Link

@@ -103,14 +103,14 @@ export default function AdminDashboardPage() {
     searchQuery,
     setSearchQuery,
     openModerationCount,
-    auditorCount,
+    editorCount,
     notify,
     registerExport,
   } = useAdminConsole();
 
   const [apiKpis, setApiKpis] = React.useState<{
     readers: number;
-    auditors: number;
+    editors: number;
     publishedArticles: number;
     recentViews: number;
     openModerationCases: number;
@@ -334,7 +334,7 @@ export default function AdminDashboardPage() {
             Command Overview
           </h1>
           <p className="mt-2 text-[13px] text-[color:var(--bjork-text-muted)]">
-            {rangeLong} · {auditorCount} active auditors ·{" "}
+            {rangeLong} · {editorCount} active editors ·{" "}
             {apiKpis?.queuedEmailJobs ?? 0} queued outbox jobs
           </p>
         </div>

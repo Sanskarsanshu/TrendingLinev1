@@ -1,7 +1,7 @@
 import type {
   AdPlacementSlot,
   ArticleStatus,
-  AuditorPermissionKey,
+  EditorPermissionKey,
   CommentStatus,
   ModerationCaseStatus,
   ModerationSeverity,
@@ -10,7 +10,7 @@ import type {
 
 /**
  * Phase 5 UI Preview Fixtures
- * Structured preview dataset used across Reader, Auditor, and Super Admin portals.
+ * Structured preview dataset used across Reader, Editor, and Super Admin portals.
  * Replaced incrementally by live `/api/v1/*` NestJS endpoints in Milestone 4+.
  */
 
@@ -83,7 +83,7 @@ export interface CommentFixture {
   articleId: string;
   articleTitle: string;
   authorName: string;
-  authorRole: "READER" | "AUDITOR" | "SUPER_ADMIN";
+  authorRole: "READER" | "EDITOR" | "SUPER_ADMIN";
   status: CommentStatus;
   content: string;
   createdAt: string;
@@ -92,7 +92,7 @@ export interface CommentFixture {
   replies?: CommentFixture[];
 }
 
-export interface AuditorKanbanCard {
+export interface EditorKanbanCard {
   id: string;
   title: string;
   category: string;
@@ -106,7 +106,7 @@ export interface ModerationCaseFixture {
   id: string;
   reportedUser: string;
   reportedEmail: string;
-  reportedByAuditor: string;
+  reportedByEditor: string;
   articleTitle: string;
   commentSnippet: string;
   reason: string;
@@ -116,14 +116,14 @@ export interface ModerationCaseFixture {
   evidenceSummary: string;
 }
 
-export interface AuditorAccountFixture {
+export interface EditorAccountFixture {
   id: string;
   name: string;
   email: string;
   designation: string;
   status: UserStatus;
   assignedCategories: string[];
-  permissions: AuditorPermissionKey[];
+  permissions: EditorPermissionKey[];
   publishedCount: number;
   lastLogin: string;
 }
@@ -155,7 +155,7 @@ export interface AdCampaignFixture {
 export interface AuditLogFixture {
   id: string;
   actor: string;
-  role: "SUPER_ADMIN" | "AUDITOR" | "SYSTEM";
+  role: "SUPER_ADMIN" | "EDITOR" | "SYSTEM";
   action: string;
   entity: string;
   ipHash: string;
@@ -233,7 +233,7 @@ export const CREATORS: CreatorFixture[] = [
     id: "cr-sanskar",
     name: "Tech by Sanskar",
     handle: "@techbysanskar",
-    designation: "Senior Technology Auditor",
+    designation: "Senior Technology Editor",
     bio: "Tracking AI systems, sovereign cloud infrastructure, and open-source software architecture.",
     followers: 12450,
     categories: ["Technology", "Science"],
@@ -394,7 +394,7 @@ export const ARTICLES: ArticleFixture[] = [
     categoryName: "Technology",
     authorId: "cr-sanskar",
     authorName: "Tech by Sanskar",
-    authorRoleLabel: "Senior Technology Auditor",
+    authorRoleLabel: "Senior Technology Editor",
     publishedAt: "2026-12-07 · 8 min read",
     readTimeMinutes: 8,
     views: 61420,
@@ -657,7 +657,7 @@ export const ARTICLES: ArticleFixture[] = [
     categoryName: "Science",
     authorId: "cr-sanskar",
     authorName: "Tech by Sanskar",
-    authorRoleLabel: "Senior Technology Auditor",
+    authorRoleLabel: "Senior Technology Editor",
     publishedAt: "2026-12-05 · 9 min read",
     readTimeMinutes: 9,
     views: 24910,
@@ -782,7 +782,7 @@ export const COMMENTS_FIXTURE: CommentFixture[] = [
         articleId: "art-2",
         articleTitle: "The Future of Edge AI Inference & Sovereign Compute Clusters",
         authorName: "Tech by Sanskar",
-        authorRole: "AUDITOR",
+        authorRole: "EDITOR",
         status: "VISIBLE",
         content:
           "Thanks for reading, Rahul! Most mid-sized teams start with vLLM for rapid deployment and switch critical hot paths to TensorRT-LLM once throughput stabilizes.",
@@ -820,7 +820,7 @@ export const COMMENTS_FIXTURE: CommentFixture[] = [
   },
 ];
 
-export const AUDITOR_KANBAN_ITEMS: AuditorKanbanCard[] = [
+export const EDITOR_KANBAN_ITEMS: EditorKanbanCard[] = [
   {
     id: "kan-1",
     title: "Zero-Trust API Gateways for Multi-Portal Newsrooms",
@@ -869,7 +869,7 @@ export const MODERATION_CASES: ModerationCaseFixture[] = [
     id: "MC-2041",
     reportedUser: "PromoBot_992",
     reportedEmail: "promobot992@example-spam.net",
-    reportedByAuditor: "Arjun Kulkarni",
+    reportedByEditor: "Arjun Kulkarni",
     articleTitle: "Parliamentary Panel Advances Digital Transparency & AI Disclosure Rules",
     commentSnippet: "Guaranteed 400% crypto returns click my external shortlink immediately!!!",
     reason: "Repeated malicious links & coordinated spam",
@@ -882,7 +882,7 @@ export const MODERATION_CASES: ModerationCaseFixture[] = [
     id: "MC-2040",
     reportedUser: "kiran_dev_01",
     reportedEmail: "kiran.dev01@example.com",
-    reportedByAuditor: "Tech by Sanskar",
+    reportedByEditor: "Tech by Sanskar",
     articleTitle: "The Future of Edge AI Inference & Sovereign Compute Clusters",
     commentSnippet: "Targeted personal harassment against another commenter in reply thread.",
     reason: "Harassment / Abusive language",
@@ -895,7 +895,7 @@ export const MODERATION_CASES: ModerationCaseFixture[] = [
     id: "MC-2038",
     reportedUser: "market_whisperer",
     reportedEmail: "whisper@example.org",
-    reportedByAuditor: "Meera Nair",
+    reportedByEditor: "Meera Nair",
     articleTitle: "Central Banks Coordinate Real-Time Cross-Border Settlement Rails",
     commentSnippet: "Impersonating official bank spokesperson in comment replies.",
     reason: "Fake account / Impersonation",
@@ -906,12 +906,12 @@ export const MODERATION_CASES: ModerationCaseFixture[] = [
   },
 ];
 
-export const AUDITOR_ACCOUNTS: AuditorAccountFixture[] = [
+export const EDITOR_ACCOUNTS: EditorAccountFixture[] = [
   {
     id: "aud-1",
     name: "Tech by Sanskar",
-    email: "sanskar.auditor@trendinglines.com",
-    designation: "Senior Technology Auditor",
+    email: "sanskar.editor@trendinglines.com",
+    designation: "Senior Technology Editor",
     status: "ACTIVE",
     assignedCategories: ["Technology", "Science"],
     permissions: [
@@ -1073,7 +1073,7 @@ export const AUDIT_LOGS: AuditLogFixture[] = [
   {
     id: "log-902",
     actor: "Tech by Sanskar",
-    role: "AUDITOR",
+    role: "EDITOR",
     action: "ARTICLE_PUBLISHED",
     entity: "Article(open-weights-inference-efficiency-benchmark)",
     ipHash: "sha256:3b14...e88",
@@ -1082,7 +1082,7 @@ export const AUDIT_LOGS: AuditLogFixture[] = [
   {
     id: "log-903",
     actor: "Arjun Kulkarni",
-    role: "AUDITOR",
+    role: "EDITOR",
     action: "MODERATION_CASE_RAISED",
     entity: "ModerationCase(MC-2041)",
     ipHash: "sha256:7d09...42f",
@@ -1092,8 +1092,8 @@ export const AUDIT_LOGS: AuditLogFixture[] = [
     id: "log-904",
     actor: "Sanskriti",
     role: "SUPER_ADMIN",
-    action: "AUDITOR_PERMISSIONS_UPDATED",
-    entity: "Auditor(Meera Nair)",
+    action: "EDITOR_PERMISSIONS_UPDATED",
+    entity: "Editor(Meera Nair)",
     ipHash: "sha256:9f82...c1a",
     createdAt: "2026-12-06 16:22:47",
   },

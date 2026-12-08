@@ -4,7 +4,7 @@ import {
   type ExecutionContext,
 } from "@nestjs/common";
 import type {
-  AuditorPermissionKey,
+  EditorPermissionKey,
   UserRole,
 } from "@trendinglines/shared-types";
 
@@ -21,7 +21,7 @@ export interface AuthenticatedPrincipal {
   role: UserRole;
   sessionId: string;
   mfaVerified: boolean;
-  permissions: AuditorPermissionKey[];
+  permissions: EditorPermissionKey[];
   assignedCategoryIds: string[];
 }
 
@@ -31,7 +31,7 @@ export const OptionalAuth = () => SetMetadata(IS_OPTIONAL_AUTH_KEY, true);
 
 export const Roles = (...roles: UserRole[]) => SetMetadata(ROLES_KEY, roles);
 
-export const RequirePermissions = (...permissions: AuditorPermissionKey[]) =>
+export const RequirePermissions = (...permissions: EditorPermissionKey[]) =>
   SetMetadata(PERMISSIONS_KEY, permissions);
 
 export const RequireMfa = () => SetMetadata(REQUIRE_MFA_KEY, true);

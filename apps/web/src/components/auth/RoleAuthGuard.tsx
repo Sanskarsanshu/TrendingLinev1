@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/Button";
 
 export interface RoleAuthGuardProps {
   allowedRoles: UserRole[];
-  loginPath: "/admin/login" | "/auditor/login";
+  loginPath: "/admin/login" | "/editor/login";
   portalLabel: string;
   requirePasswordChangePath?: string;
   children: React.ReactNode;
@@ -21,8 +21,8 @@ function defaultHomeForRole(role: UserRole): { href: string; label: string } {
   switch (role) {
     case "SUPER_ADMIN":
       return { href: "/admin/dashboard", label: "Go to Admin Console" };
-    case "AUDITOR":
-      return { href: "/auditor/dashboard", label: "Go to Auditor Studio" };
+    case "EDITOR":
+      return { href: "/editor/dashboard", label: "Go to Editor Studio" };
     default:
       return { href: "/account", label: "Go to Reader Account" };
   }

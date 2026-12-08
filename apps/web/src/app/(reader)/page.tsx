@@ -523,7 +523,7 @@ export default function ReaderHomePage() {
               Deep-Dive Collections
             </h2>
             <p className="text-sm text-[var(--text-secondary)]">
-              Multi-part investigations and topic series from our newsroom auditors.
+              Multi-part investigations and topic series from our newsroom editors.
             </p>
           </div>
           <div className="flex items-center gap-2">

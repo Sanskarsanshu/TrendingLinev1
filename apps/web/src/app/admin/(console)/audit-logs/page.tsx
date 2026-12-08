@@ -21,8 +21,8 @@ const ROLE_STYLE: Record<
     ink: "var(--blk-error)",
     soft: "var(--blk-error-soft)",
   },
-  AUDITOR: {
-    label: "Auditor",
+  EDITOR: {
+    label: "Editor",
     ink: "var(--blk-accent-ink)",
     soft: "var(--bjork-accent-soft)",
   },
@@ -52,7 +52,7 @@ export default function AdminAuditLogsPage() {
             res.data.map((log) => {
               const mappedRole: AuditLogFixture["role"] =
                 log.actor?.role === "SUPER_ADMIN" ||
-                log.actor?.role === "AUDITOR"
+                log.actor?.role === "EDITOR"
                   ? log.actor.role
                   : "SYSTEM";
               return {
@@ -164,7 +164,7 @@ export default function AdminAuditLogsPage() {
             role="group"
             aria-label="Filter by actor role"
           >
-            {(["ALL", "SUPER_ADMIN", "AUDITOR", "SYSTEM"] as const).map((r) => (
+            {(["ALL", "SUPER_ADMIN", "EDITOR", "SYSTEM"] as const).map((r) => (
               <button
                 key={r}
                 type="button"

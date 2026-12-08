@@ -24,7 +24,7 @@ import {
   EmailTransportService,
 } from "../workers/email-transport.service";
 import type {
-  AcceptAuditorInviteDto,
+  AcceptEditorInviteDto,
   ChangePasswordDto,
   ForgotPasswordDto,
   LoginDto,
@@ -645,8 +645,8 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       include: {
-        auditorPermissions: true,
-        auditorCategoryAssignments: { include: { category: true } },
+        editorPermissions: true,
+        editorCategoryAssignments: { include: { category: true } },
         oauthAccounts: { select: { provider: true, providerEmail: true } },
       },
     });
@@ -668,10 +668,10 @@ export class AuthService {
       profileImageUrl: user.profileImageUrl,
       mfaEnabled: user.mfaEnabled,
       mustChangePassword: user.mustChangePassword,
-      permissions: user.auditorPermissions.map(
+      permissions: user.editorPermissions.map(
         (p: { permission: string }) => p.permission,
       ),
-      assignedCategories: user.auditorCategoryAssignments.map((a) => ({
+      assignedCategories: user.editorCategoryAssignments.map((a) => ({
         id: a.category.id,
         name: a.category.name,
         slug: a.category.slug,
@@ -859,7 +859,7 @@ export class AuthService {
     };
   }
 
-  async acceptAuditorInvite(dto: AcceptAuditorInviteDto, meta: RequestMetadata) {
+  async acceptEditorInvite(dto: AcceptEditorInviteDto, meta: RequestMetadata) {
     const tokenHash = this.passwordService.sha256Hex(dto.token);
     const record = await this.prisma.passwordResetToken.findUnique({
       where: { tokenHash },
@@ -871,11 +871,11 @@ export class AuthService {
       record.purpose !== "INVITE" ||
       record.usedAt !== null ||
       record.expiresAt <= new Date() ||
-      record.user.role !== "AUDITOR"
+      record.user.role !== "EDITOR"
     ) {
       throw new BadRequestException({
-        code: "INVALID_AUDITOR_INVITE",
-        message: "Auditor invitation token is invalid or expired.",
+        code: "INVALID_EDITOR_INVITE",
+        message: "Editor invitation token is invalid or expired.",
       });
     }
 
@@ -899,7 +899,7 @@ export class AuthService {
 
     await this.auditService.record({
       actorId: record.userId,
-      action: "AUDITOR_INVITE_ACCEPTED",
+      action: "EDITOR_INVITE_ACCEPTED",
       entityType: "User",
       entityId: record.userId,
       ip: meta.ip,

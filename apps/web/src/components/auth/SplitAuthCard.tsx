@@ -18,7 +18,7 @@ import { Badge } from "@/components/ui/Badge";
 import { API_BASE_URL, ApiClientError, apiClient } from "@/lib/api-client";
 
 interface SplitAuthCardProps {
-  portal: "reader" | "auditor" | "admin";
+  portal: "reader" | "editor" | "admin";
   mode?: "login" | "register";
 }
 
@@ -53,12 +53,12 @@ const PORTAL_META = {
       "Follow categories and creators, bookmark deep dives, and join verified article discussions.",
     targetHref: "/account",
   },
-  auditor: {
-    badge: "Auditor Editorial Studio",
+  editor: {
+    badge: "Editor Editorial Studio",
     headline: "Write, verify, and publish within your editorial scope.",
     subcopy:
       "Access is provisioned directly by the Super Admin with assigned categories and granular editorial permissions.",
-    targetHref: "/auditor/dashboard",
+    targetHref: "/editor/dashboard",
   },
   admin: {
     badge: "Single Super Admin Console",
@@ -70,7 +70,7 @@ const PORTAL_META = {
 } as const;
 
 function resolveSafeNextPath(
-  portal: "reader" | "auditor" | "admin",
+  portal: "reader" | "editor" | "admin",
   rawNext: string | null,
   fallback: string,
 ): string {
@@ -87,18 +87,18 @@ function resolveSafeNextPath(
     }
     return fallback;
   }
-  if (portal === "auditor") {
+  if (portal === "editor") {
     if (
-      pathnameOnly.startsWith("/auditor/") &&
-      pathnameOnly !== "/auditor/login" &&
-      pathnameOnly !== "/auditor/accept-invite"
+      pathnameOnly.startsWith("/editor/") &&
+      pathnameOnly !== "/editor/login" &&
+      pathnameOnly !== "/editor/accept-invite"
     ) {
       return trimmed;
     }
     return fallback;
   }
 
-  if (!pathnameOnly.startsWith("/admin") && !pathnameOnly.startsWith("/auditor")) {
+  if (!pathnameOnly.startsWith("/admin") && !pathnameOnly.startsWith("/editor")) {
     return trimmed;
   }
   return fallback;
@@ -137,11 +137,11 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
       return;
     }
     if (
-      portal === "auditor" &&
-      (user.role === "AUDITOR" || user.role === "SUPER_ADMIN")
+      portal === "editor" &&
+      (user.role === "EDITOR" || user.role === "SUPER_ADMIN")
     ) {
       router.replace(
-        resolveSafeNextPath("auditor", nextPath, "/auditor/dashboard"),
+        resolveSafeNextPath("editor", nextPath, "/editor/dashboard"),
       );
     }
   }, [isLoading, isAuthenticated, user, portal, nextPath, router]);
@@ -184,12 +184,12 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
           return;
         }
         if (
-          portal === "auditor" &&
-          res.user.role !== "AUDITOR" &&
+          portal === "editor" &&
+          res.user.role !== "EDITOR" &&
           res.user.role !== "SUPER_ADMIN"
         ) {
           await logout();
-          setErrorMsg("Your account does not have Auditor Studio access.");
+          setErrorMsg("Your account does not have Editor Studio access.");
           return;
         }
       }
@@ -239,7 +239,7 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold tracking-wide text-white/95">
                 {portal === "admin" ? (
                   <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : portal === "auditor" ? (
+                ) : portal === "editor" ? (
                   <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
                 ) : (
                   <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
@@ -297,8 +297,8 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
                     ? requiresMfa
                       ? "Verify Email OTP"
                       : "Super Admin Sign In"
-                    : portal === "auditor"
-                      ? "Auditor Studio Sign In"
+                    : portal === "editor"
+                      ? "Editor Studio Sign In"
                       : "Welcome back"}
               </h2>
               {portal !== "reader" && (
@@ -316,7 +316,7 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
                 ? "Follow categories, creators, and receive deduplicated alerts."
                 : portal === "reader"
                   ? "Sign in to access your personalized feed and bookmarks."
-                  : portal === "auditor"
+                  : portal === "editor"
                     ? "Sign in using the email and password issued to you by the Super Admin."
                     : requiresMfa
                       ? `Enter the 6-digit security code dispatched to ${maskedEmail ?? email}.`
@@ -409,8 +409,8 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
                     placeholder={
                       portal === "admin"
                         ? "Sanskriti81029@gmail.com"
-                        : portal === "auditor"
-                          ? "auditor@trendinglines.com"
+                        : portal === "editor"
+                          ? "editor@trendinglines.com"
                           : "reader@example.com"
                     }
                     autoComplete="email"
@@ -509,8 +509,8 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
                   ? requiresMfa
                     ? "Verify OTP & Enter Console"
                     : "Sign In to Admin Console"
-                  : portal === "auditor"
-                    ? "Enter Auditor Studio"
+                  : portal === "editor"
+                    ? "Enter Editor Studio"
                     : "Sign In"}
             </Button>
           </form>
@@ -541,7 +541,7 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
             </p>
           ) : (
             <p className="text-center text-[11px] text-[var(--text-muted)]">
-              {portal === "auditor" ? (
+              {portal === "editor" ? (
                 <>
                   Are you the Super Admin?{" "}
                   <Link
@@ -553,12 +553,12 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
                 </>
               ) : (
                 <>
-                  Are you a scoped Auditor?{" "}
+                  Are you a scoped Editor?{" "}
                   <Link
-                    href="/auditor/login"
+                    href="/editor/login"
                     className="font-semibold hover:underline"
                   >
-                    Switch to Auditor Login
+                    Switch to Editor Login
                   </Link>
                 </>
               )}

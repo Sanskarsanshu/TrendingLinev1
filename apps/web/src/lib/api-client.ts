@@ -3,7 +3,7 @@ import type {
   ApiErrorDetail,
   ApiErrorResponse,
   ApiSuccessResponse,
-  AuditorPermissionKey,
+  EditorPermissionKey,
   PaginationMeta,
   UserRole,
 } from "@trendinglines/shared-types";
@@ -192,7 +192,7 @@ export interface AuthUserSummary {
 }
 
 export interface AuthMeResponse extends AuthUserSummary {
-  permissions: AuditorPermissionKey[];
+  permissions: EditorPermissionKey[];
   assignedCategories: Array<{ id: string; name: string; slug: string }>;
   oauthAccounts?: Array<{ provider: string; providerEmail: string | null }>;
 }
@@ -348,13 +348,13 @@ export const apiClient = {
         setAccessToken(null);
       }
     },
-    async acceptAuditorInvite(payload: {
+    async acceptEditorInvite(payload: {
       token: string;
       password: string;
       name?: string;
     }) {
       const res = await rawFetch<{ activated: boolean }>(
-        "/auth/auditor/accept-invite",
+        "/auth/editor/accept-invite",
         {
           method: "POST",
           body: payload,
@@ -741,7 +741,7 @@ export const apiClient = {
       ).data,
   },
 
-  auditor: {
+  editor: {
     getDashboard: async () =>
       (
         await rawFetch<{
@@ -754,8 +754,8 @@ export const apiClient = {
             hiddenComments: number;
           };
           assignedCategoryIds: string[];
-          permissions: AuditorPermissionKey[];
-        }>("/auditor/dashboard")
+          permissions: EditorPermissionKey[];
+        }>("/editor/dashboard")
       ).data,
     listArticles: (params?: { status?: string; search?: string; page?: number }) => {
       const qs = new URLSearchParams();
@@ -775,7 +775,7 @@ export const apiClient = {
           primaryCategory: { id: string; name: string; slug: string };
           _count: { views: number; likes: number; comments: number };
         }>
-      >(`/auditor/articles?${qs.toString()}`);
+      >(`/editor/articles?${qs.toString()}`);
     },
     createArticle: async (payload: {
       title: string;
@@ -789,7 +789,7 @@ export const apiClient = {
     }) =>
       (
         await rawFetch<{ id: string; slug: string; status: string }>(
-          "/auditor/articles",
+          "/editor/articles",
           {
             method: "POST",
             body: payload,
@@ -811,7 +811,7 @@ export const apiClient = {
           sizeBytes: number;
           width?: number | null;
           height?: number | null;
-        }>("/auditor/media/upload-file", {
+        }>("/editor/media/upload-file", {
           method: "POST",
           body: payload,
         })
@@ -840,7 +840,7 @@ export const apiClient = {
           seoTitle: string | null;
           metaDescription: string | null;
           scheduledAt: string | null;
-        }>(`/auditor/articles/${id}`)
+        }>(`/editor/articles/${id}`)
       ).data,
     updateArticle: async (
       id: string,
@@ -858,7 +858,7 @@ export const apiClient = {
     ) =>
       (
         await rawFetch<{ id: string; slug: string; status: string }>(
-          `/auditor/articles/${id}`,
+          `/editor/articles/${id}`,
           {
             method: "PATCH",
             body: payload,
@@ -868,20 +868,20 @@ export const apiClient = {
     unpublishArticle: async (id: string) =>
       (
         await rawFetch<{ id: string; status: string }>(
-          `/auditor/articles/${id}/unpublish`,
+          `/editor/articles/${id}/unpublish`,
           { method: "POST" },
         )
       ).data,
     publishArticle: async (id: string) =>
       (
         await rawFetch<{ article: unknown; outboxEventId: string }>(
-          `/auditor/articles/${id}/publish`,
+          `/editor/articles/${id}/publish`,
           { method: "POST" },
         )
       ).data,
     scheduleArticle: async (id: string, scheduledAt: string) =>
       (
-        await rawFetch<unknown>(`/auditor/articles/${id}/schedule`, {
+        await rawFetch<unknown>(`/editor/articles/${id}/schedule`, {
           method: "POST",
           body: { scheduledAt },
         })
@@ -897,20 +897,20 @@ export const apiClient = {
           article: { id: string; title: string; slug: string };
           _count: { reports: number; likes: number };
         }>
-      >(`/auditor/comments${status ? `?status=${encodeURIComponent(status)}` : ""}`),
+      >(`/editor/comments${status ? `?status=${encodeURIComponent(status)}` : ""}`),
     moderateComment: async (
       id: string,
       payload: { status: "VISIBLE" | "HIDDEN"; reason: string },
     ) =>
       (
-        await rawFetch<unknown>(`/auditor/comments/${id}/moderation`, {
+        await rawFetch<unknown>(`/editor/comments/${id}/moderation`, {
           method: "PATCH",
           body: payload,
         })
       ).data,
     replyToComment: async (id: string, content: string) =>
       (
-        await rawFetch<unknown>(`/auditor/comments/${id}/reply`, {
+        await rawFetch<unknown>(`/editor/comments/${id}/reply`, {
           method: "POST",
           body: { content },
         })
@@ -925,7 +925,7 @@ export const apiClient = {
       evidenceSummary?: string;
     }) =>
       (
-        await rawFetch<unknown>("/auditor/moderation-cases", {
+        await rawFetch<unknown>("/editor/moderation-cases", {
           method: "POST",
           body: payload,
         })
@@ -939,7 +939,7 @@ export const apiClient = {
           range: string;
           kpis: {
             readers: number;
-            auditors: number;
+            editors: number;
             publishedArticles: number;
             draftArticles: number;
             recentViews: number;
@@ -948,7 +948,7 @@ export const apiClient = {
           };
         }>(`/admin/dashboard?range=${encodeURIComponent(range)}`)
       ).data,
-    listAuditors: async () =>
+    listEditors: async () =>
       (
         await rawFetch<
           Array<{
@@ -958,14 +958,14 @@ export const apiClient = {
             designation: string | null;
             status: string;
             lastLoginAt: string | null;
-            auditorPermissions: Array<{ permission: AuditorPermissionKey }>;
-            auditorCategoryAssignments: Array<{
+            editorPermissions: Array<{ permission: EditorPermissionKey }>;
+            editorCategoryAssignments: Array<{
               category: { id: string; name: string; slug: string };
             }>;
           }>
-        >("/admin/auditors")
+        >("/admin/editors")
       ).data,
-    createAuditor: async (payload: {
+    createEditor: async (payload: {
       name: string;
       email: string;
       designation?: string;
@@ -973,31 +973,31 @@ export const apiClient = {
       confirmPassword?: string;
       requirePasswordChange?: boolean;
       categoryIds: string[];
-      permissions: AuditorPermissionKey[];
+      permissions: EditorPermissionKey[];
     }) =>
       (
         await rawFetch<{
-          auditor: AuthUserSummary;
+          editor: AuthUserSummary;
           inviteQueued: boolean;
           credentialsReady?: boolean;
-        }>("/admin/auditors", { method: "POST", body: payload })
+        }>("/admin/editors", { method: "POST", body: payload })
       ).data,
-    updateAuditorPermissions: async (
+    updateEditorPermissions: async (
       id: string,
       payload: {
         categoryIds?: string[];
-        permissions: AuditorPermissionKey[];
+        permissions: EditorPermissionKey[];
       },
     ) =>
       (
         await rawFetch<{ updated: boolean }>(
-          `/admin/auditors/${id}/permissions`,
+          `/admin/editors/${id}/permissions`,
           { method: "PATCH", body: payload },
         )
       ).data,
-    suspendAuditor: async (id: string) =>
+    suspendEditor: async (id: string) =>
       (
-        await rawFetch<{ suspended: boolean }>(`/admin/auditors/${id}/suspend`, {
+        await rawFetch<{ suspended: boolean }>(`/admin/editors/${id}/suspend`, {
           method: "POST",
         })
       ).data,

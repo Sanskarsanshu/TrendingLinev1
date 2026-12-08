@@ -1,4 +1,4 @@
-export const USER_ROLES = ['READER', 'AUDITOR', 'SUPER_ADMIN'] as const;
+export const USER_ROLES = ['READER', 'EDITOR', 'SUPER_ADMIN'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 export const USER_STATUSES = [
@@ -10,7 +10,7 @@ export const USER_STATUSES = [
 ] as const;
 export type UserStatus = (typeof USER_STATUSES)[number];
 
-export const AUDITOR_PERMISSIONS = [
+export const EDITOR_PERMISSIONS = [
   'article:create',
   'article:edit_own',
   'article:publish',
@@ -20,7 +20,7 @@ export const AUDITOR_PERMISSIONS = [
   'moderation_case:create',
   'analytics:view_own',
 ] as const;
-export type AuditorPermissionKey = (typeof AUDITOR_PERMISSIONS)[number];
+export type EditorPermissionKey = (typeof EDITOR_PERMISSIONS)[number];
 
 export const ARTICLE_STATUSES = [
   'DRAFT',

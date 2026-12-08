@@ -31,11 +31,11 @@ describe("Authorization & CSRF Guards", () => {
       guard.canActivate(makeCtx({ user: { role: "SUPER_ADMIN" } })),
     ).toBe(true);
     expect(() =>
-      guard.canActivate(makeCtx({ user: { role: "AUDITOR" } })),
+      guard.canActivate(makeCtx({ user: { role: "EDITOR" } })),
     ).toThrow(ForbiddenException);
   });
 
-  it("PermissionsGuard enforces auditor permissions and allows SUPER_ADMIN", () => {
+  it("PermissionsGuard enforces editor permissions and allows SUPER_ADMIN", () => {
     const reflector = {
       getAllAndOverride: () => ["article:publish", "comment:moderate_assigned"],
     } as unknown as Reflector;
@@ -45,7 +45,7 @@ describe("Authorization & CSRF Guards", () => {
       guard.canActivate(
         makeCtx({
           user: {
-            role: "AUDITOR",
+            role: "EDITOR",
             permissions: ["article:publish", "comment:moderate_assigned"],
           },
         }),
@@ -55,7 +55,7 @@ describe("Authorization & CSRF Guards", () => {
     expect(() =>
       guard.canActivate(
         makeCtx({
-          user: { role: "AUDITOR", permissions: ["article:create"] },
+          user: { role: "EDITOR", permissions: ["article:create"] },
         }),
       ),
     ).toThrow(ForbiddenException);

@@ -12,7 +12,7 @@ datasource db {
 
 enum UserRole {
   READER
-  AUDITOR
+  EDITOR
   SUPER_ADMIN
 }
 
@@ -128,8 +128,8 @@ model User {
   mfaMethods                MfaMethod[]
   mfaRecoveryCodes          MfaRecoveryCode[]
   loginAttempts             LoginAttempt[]
-  auditorCategoryAssignments AuditorCategoryAssignment[]
-  auditorPermissions        AuditorPermission[]
+  editorCategoryAssignments EditorCategoryAssignment[]
+  editorPermissions        EditorPermission[]
   mediaAssets               MediaAsset[]
 
   authoredArticles          Article[]                  @relation("ArticleAuthor")
@@ -290,31 +290,31 @@ model LoginAttempt {
   @@map("login_attempts")
 }
 
-// ==================== AUDITOR RBAC ====================
+// ==================== EDITOR RBAC ====================
 
-model AuditorCategoryAssignment {
+model EditorCategoryAssignment {
   id         String   @id @default(uuid()) @db.Uuid
-  auditorId  String   @map("auditor_id") @db.Uuid
+  editorId  String   @map("editor_id") @db.Uuid
   categoryId String   @map("category_id") @db.Uuid
   assignedAt DateTime @default(now()) @map("assigned_at")
 
-  auditor  User     @relation(fields: [auditorId], references: [id], onDelete: Cascade)
+  editor  User     @relation(fields: [editorId], references: [id], onDelete: Cascade)
   category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
 
-  @@unique([auditorId, categoryId])
-  @@map("auditor_category_assignments")
+  @@unique([editorId, categoryId])
+  @@map("editor_category_assignments")
 }
 
-model AuditorPermission {
+model EditorPermission {
   id         String   @id @default(uuid()) @db.Uuid
-  auditorId  String   @map("auditor_id") @db.Uuid
+  editorId  String   @map("editor_id") @db.Uuid
   permission String   @db.VarChar(100)
   grantedAt  DateTime @default(now()) @map("granted_at")
 
-  auditor User @relation(fields: [auditorId], references: [id], onDelete: Cascade)
+  editor User @relation(fields: [editorId], references: [id], onDelete: Cascade)
 
-  @@unique([auditorId, permission])
-  @@map("auditor_permissions")
+  @@unique([editorId, permission])
+  @@map("editor_permissions")
 }
 
 // ==================== TAXONOMY, MEDIA & ARTICLES ====================
@@ -337,7 +337,7 @@ model Category {
   children               Category[]                  @relation("CategoryHierarchy")
   primaryArticles        Article[]                   @relation("PrimaryCategory")
   articleCategories      ArticleCategory[]
-  auditorAssignments     AuditorCategoryAssignment[]
+  editorAssignments     EditorCategoryAssignment[]
   categorySubscriptions  CategorySubscription[]
   userInterests          UserInterest[]
 

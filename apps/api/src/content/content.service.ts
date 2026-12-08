@@ -493,7 +493,7 @@ export class ContentService {
     const creator = await this.prisma.user.findFirst({
       where: {
         id: creatorId,
-        role: { in: ["AUDITOR", "SUPER_ADMIN"] },
+        role: { in: ["EDITOR", "SUPER_ADMIN"] },
         status: "ACTIVE",
         deletedAt: null,
       },

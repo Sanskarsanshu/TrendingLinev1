@@ -1,10 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 const PUBLIC_ADMIN_PATHS = new Set(["/admin", "/admin/login"]);
-const PUBLIC_AUDITOR_PATHS = new Set([
-  "/auditor",
-  "/auditor/login",
-  "/auditor/accept-invite",
+const PUBLIC_EDITOR_PATHS = new Set([
+  "/editor",
+  "/editor/login",
+  "/editor/accept-invite",
 ]);
 
 function normalizePathname(pathname: string): string {
@@ -20,7 +20,7 @@ export function middleware(request: NextRequest) {
 
   if (
     PUBLIC_ADMIN_PATHS.has(normalized) ||
-    PUBLIC_AUDITOR_PATHS.has(normalized)
+    PUBLIC_EDITOR_PATHS.has(normalized)
   ) {
     return NextResponse.next();
   }
@@ -29,7 +29,7 @@ export function middleware(request: NextRequest) {
   if (!csrfToken) {
     const loginPath = normalized.startsWith("/admin")
       ? "/admin/login"
-      : "/auditor/login";
+      : "/editor/login";
     const loginUrl = new URL(loginPath, request.url);
     loginUrl.searchParams.set("next", `${pathname}${search}`);
     return NextResponse.redirect(loginUrl);
@@ -39,5 +39,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/:path*", "/auditor/:path*"],
+  matcher: ["/admin/:path*", "/editor/:path*"],
 };
