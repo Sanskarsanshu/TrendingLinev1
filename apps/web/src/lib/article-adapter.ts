@@ -1,4 +1,4 @@
-import type { PublicArticleItem } from "@/lib/api-client";
+import { resolveMediaUrl, type PublicArticleItem } from "@/lib/api-client";
 import type { ArticleFixture, ArticleImageItem } from "@/lib/mock-data";
 
 const CATEGORY_GRADIENTS: Record<string, string> = {
@@ -43,7 +43,13 @@ interface ExtractedMedia {
 function normalizeImageItem(raw: unknown): ArticleImageItem | null {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Record<string, unknown>;
-  const url = typeof obj.url === "string" ? obj.url.trim() : typeof obj.src === "string" ? obj.src.trim() : "";
+  const rawUrl =
+    typeof obj.url === "string"
+      ? obj.url.trim()
+      : typeof obj.src === "string"
+        ? obj.src.trim()
+        : "";
+  const url = resolveMediaUrl(rawUrl);
   if (!url) return null;
   return {
     url,
@@ -53,9 +59,27 @@ function normalizeImageItem(raw: unknown): ArticleImageItem | null {
         : typeof obj.alt === "string" && obj.alt.trim()
           ? obj.alt.trim()
           : "TrendingLines Visual Desk",
-    ...(typeof obj.credit === "string" && obj.credit.trim() ? { credit: obj.credit.trim() } : {}),
-    ...(typeof obj.label === "string" && obj.label.trim() ? { label: obj.label.trim() } : {}),
+    ...(typeof obj.credit === "string" && obj.credit.trim()
+      ? { credit: obj.credit.trim() }
+      : {}),
+    ...(typeof obj.label === "string" && obj.label.trim()
+      ? { label: obj.label.trim() }
+      : {}),
   };
+}
+
+function normalizeSections(sections: ArticleFixture["sections"]): ArticleFixture["sections"] {
+  return sections.map((sec) => ({
+    ...sec,
+    ...(sec.image
+      ? {
+          image: {
+            ...sec.image,
+            url: resolveMediaUrl(sec.image.url) ?? sec.image.url,
+          },
+        }
+      : {}),
+  }));
 }
 
 function extractMediaAndSections(
@@ -90,16 +114,20 @@ function extractMediaAndSections(
 
   let sections: ArticleFixture["sections"] = [];
   if (Array.isArray(obj.sections) && obj.sections.length > 0) {
-    sections = obj.sections;
+    sections = normalizeSections(obj.sections);
   } else if (Array.isArray(obj.content)) {
     const paragraphs: string[] = [];
     const inlineImages: ArticleImageItem[] = [];
     for (const node of obj.content) {
       if (node.type === "image" && node.attrs?.src) {
-        inlineImages.push({
-          url: node.attrs.src,
-          caption: node.attrs.alt || node.attrs.title || "Editorial photography",
-        });
+        const resolved = resolveMediaUrl(node.attrs.src);
+        if (resolved) {
+          inlineImages.push({
+            url: resolved,
+            caption:
+              node.attrs.alt || node.attrs.title || "Editorial photography",
+          });
+        }
         continue;
       }
       if (typeof node.text === "string" && node.text.trim()) {
@@ -131,13 +159,17 @@ function extractMediaAndSections(
 
   return {
     coverImage:
-      typeof obj.coverImage === "string" && obj.coverImage.trim()
-        ? obj.coverImage.trim()
-        : galleryItems[0]?.url,
+      resolveMediaUrl(
+        typeof obj.coverImage === "string" ? obj.coverImage : undefined,
+      ) ?? galleryItems[0]?.url,
     coverCaption:
-      typeof obj.coverCaption === "string" ? obj.coverCaption.trim() : undefined,
+      typeof obj.coverCaption === "string" && obj.coverCaption.trim()
+        ? obj.coverCaption.trim()
+        : undefined,
     coverCredit:
-      typeof obj.coverCredit === "string" ? obj.coverCredit.trim() : undefined,
+      typeof obj.coverCredit === "string" && obj.coverCredit.trim()
+        ? obj.coverCredit.trim()
+        : undefined,
     gallery: galleryItems.length > 0 ? galleryItems : undefined,
     sections,
   };
@@ -152,9 +184,16 @@ export function mapPublicArticleToFixture(
     item.excerpt ?? item.subtitle ?? "",
   );
   const coverImage =
+    resolveMediaUrl(item.featuredImage?.publicUrl) ??
     extracted.coverImage ??
     CATEGORY_COVER_IMAGES[categorySlug] ??
     CATEGORY_COVER_IMAGES.technology!;
+
+  const coverCaption =
+    extracted.coverCaption ??
+    item.featuredImage?.caption ??
+    item.featuredImage?.altText ??
+    undefined;
 
   return {
     id: item.id,
@@ -185,7 +224,7 @@ export function mapPublicArticleToFixture(
       CATEGORY_GRADIENTS[categorySlug] ??
       "from-[#0b192c] via-[#132e57] to-[#175a67]",
     coverImage,
-    coverCaption: extracted.coverCaption,
+    coverCaption,
     coverCredit: extracted.coverCredit,
     gallery: extracted.gallery,
     sections: extracted.sections,

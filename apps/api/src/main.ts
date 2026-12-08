@@ -30,6 +30,7 @@ async function bootstrap(): Promise<void> {
       setHeaders: (res) => {
         res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
         res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
       },
     }),
   );

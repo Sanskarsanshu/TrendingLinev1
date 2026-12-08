@@ -12,6 +12,25 @@ export const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1"
 ).replace(/\/+$/, "");
 
+export const API_ORIGIN = API_BASE_URL.replace(/\/api\/v1$/, "");
+
+export function resolveMediaUrl(url?: string | null): string | undefined {
+  if (!url) return undefined;
+  const trimmed = url.trim();
+  if (!trimmed) return undefined;
+  if (
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("data:")
+  ) {
+    return trimmed;
+  }
+  if (trimmed.startsWith("/")) {
+    return `${API_ORIGIN}${trimmed}`;
+  }
+  return `${API_ORIGIN}/${trimmed}`;
+}
+
 let inMemoryAccessToken: string | null = null;
 
 export function setAccessToken(token: string | null): void {
@@ -213,6 +232,14 @@ export interface PublicArticleItem {
     name: string;
     slug: string;
   };
+  featuredImage?: {
+    id: string;
+    publicUrl: string;
+    altText: string | null;
+    caption: string | null;
+    width: number | null;
+    height: number | null;
+  } | null;
   tags?: Array<{ id: string; name: string; slug: string }>;
   stats: {
     views: number;
@@ -736,10 +763,68 @@ export const apiClient = {
           publicUrl: string;
           mimeType: string;
           sizeBytes: number;
+          width?: number | null;
+          height?: number | null;
         }>("/auditor/media/upload-file", {
           method: "POST",
           body: payload,
         })
+      ).data,
+    getArticle: async (id: string) =>
+      (
+        await rawFetch<{
+          id: string;
+          title: string;
+          slug: string;
+          subtitle: string | null;
+          excerpt: string | null;
+          contentJson: unknown;
+          status: string;
+          primaryCategoryId: string;
+          primaryCategory: { id: string; name: string; slug: string };
+          featuredImageId: string | null;
+          featuredImage?: {
+            id: string;
+            publicUrl: string;
+            altText: string | null;
+            caption: string | null;
+            width: number | null;
+            height: number | null;
+          } | null;
+          seoTitle: string | null;
+          metaDescription: string | null;
+          scheduledAt: string | null;
+        }>(`/auditor/articles/${id}`)
+      ).data,
+    updateArticle: async (
+      id: string,
+      payload: {
+        title?: string;
+        subtitle?: string | null;
+        excerpt?: string | null;
+        contentJson?: unknown;
+        primaryCategoryId?: string;
+        featuredImageId?: string | null;
+        seoTitle?: string | null;
+        metaDescription?: string | null;
+        changeNote?: string;
+      },
+    ) =>
+      (
+        await rawFetch<{ id: string; slug: string; status: string }>(
+          `/auditor/articles/${id}`,
+          {
+            method: "PATCH",
+            body: payload,
+          },
+        )
+      ).data,
+    unpublishArticle: async (id: string) =>
+      (
+        await rawFetch<{ id: string; status: string }>(
+          `/auditor/articles/${id}/unpublish`,
+          { method: "POST" },
+        )
       ).data,
     publishArticle: async (id: string) =>
       (

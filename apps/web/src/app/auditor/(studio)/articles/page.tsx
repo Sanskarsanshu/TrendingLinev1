@@ -246,12 +246,23 @@ export default function AuditorArticlesPage() {
                           <Eye size={13} aria-hidden="true" />
                           Preview
                         </Link>
-                        <Link
-                          href="/auditor/articles/new"
-                          className="cb-btn cb-btn-ghost cb-btn-sm"
-                        >
-                          Edit
-                        </Link>
+                        {!art.id.startsWith("kb-") &&
+                        !art.id.startsWith("art-") &&
+                        !art.id.startsWith("local-") ? (
+                          <Link
+                            href={`/auditor/articles/${art.id}/edit`}
+                            className="cb-btn cb-btn-ghost cb-btn-sm"
+                          >
+                            Edit
+                          </Link>
+                        ) : (
+                          <Link
+                            href="/auditor/articles/new"
+                            className="cb-btn cb-btn-ghost cb-btn-sm"
+                          >
+                            Clone Draft
+                          </Link>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -270,13 +281,25 @@ export default function AuditorArticlesPage() {
         footer={
           selectedArticle && (
             <div className="flex w-full items-center justify-between gap-2">
-              <Link
-                href={`/articles/${selectedArticle.categorySlug}/${selectedArticle.slug}`}
-                className="cb-btn"
-              >
-                <Eye size={15} aria-hidden="true" />
-                Preview
-              </Link>
+              <div className="flex items-center gap-2">
+                <Link
+                  href={`/articles/${selectedArticle.categorySlug}/${selectedArticle.slug}`}
+                  className="cb-btn"
+                >
+                  <Eye size={15} aria-hidden="true" />
+                  Preview
+                </Link>
+                {!selectedArticle.id.startsWith("kb-") &&
+                  !selectedArticle.id.startsWith("art-") &&
+                  !selectedArticle.id.startsWith("local-") && (
+                    <Link
+                      href={`/auditor/articles/${selectedArticle.id}/edit`}
+                      className="cb-btn"
+                    >
+                      Edit Story
+                    </Link>
+                  )}
+              </div>
               {STAGE_FLOW.indexOf(selectedArticle.status) <
               STAGE_FLOW.length - 1 ? (
                 <button
