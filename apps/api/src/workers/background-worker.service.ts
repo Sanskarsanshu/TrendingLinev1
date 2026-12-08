@@ -165,6 +165,7 @@ export class BackgroundWorkerService implements OnModuleInit, OnModuleDestroy {
     const jobs = await this.prisma.emailJob.findMany({
       where: {
         status: "QUEUED",
+        templateKey: "ARTICLE_PUBLISHED",
         OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: now } }],
       },
       orderBy: { createdAt: "asc" },

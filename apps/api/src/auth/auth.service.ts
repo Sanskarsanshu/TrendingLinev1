@@ -4,6 +4,8 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
+  Optional,
   ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
@@ -15,6 +17,12 @@ import { PasswordService } from "../common/crypto/password.service";
 import { TotpService } from "../common/crypto/totp.service";
 import { loadEnv } from "../config/env";
 import { PrismaService } from "../prisma/prisma.service";
+import {
+  buildEmailOtpEmail,
+  buildEmailVerificationEmail,
+  buildPasswordResetEmail,
+  EmailTransportService,
+} from "../workers/email-transport.service";
 import type {
   AcceptAuditorInviteDto,
   ChangePasswordDto,
@@ -60,12 +68,73 @@ export type LoginOutcome = SessionTokensResult | MfaChallengeResult;
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(PasswordService) private readonly passwordService: PasswordService,
     @Inject(TotpService) private readonly totpService: TotpService,
     @Inject(AuditService) private readonly auditService: AuditService,
+    @Optional()
+    @Inject(EmailTransportService)
+    private readonly emailTransport?: EmailTransportService,
   ) {}
+
+  private async dispatchTransactionalEmail(input: {
+    userId: string;
+    to: string;
+    templateKey: string;
+    idempotencyKey: string;
+    subject: string;
+    html: string;
+    text: string;
+  }): Promise<void> {
+    if (!this.emailTransport) return;
+    const env = loadEnv();
+    if (env.NODE_ENV === "test") return;
+
+    const job = await this.prisma.emailJob.create({
+      data: {
+        recipientUserId: input.userId,
+        recipientEmailSnapshot: input.to,
+        templateKey: input.templateKey,
+        idempotencyKey: input.idempotencyKey,
+        status: "QUEUED",
+      },
+    });
+
+    try {
+      const res = await this.emailTransport.sendEmail({
+        to: input.to,
+        subject: input.subject,
+        html: input.html,
+        text: input.text,
+        idempotencyKey: input.idempotencyKey,
+      });
+      await this.prisma.emailJob.update({
+        where: { id: job.id },
+        data: {
+          status: "SENT",
+          sentAt: new Date(),
+          providerMessageId: res.providerMessageId,
+          attemptCount: 1,
+        },
+      });
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      await this.prisma.emailJob.update({
+        where: { id: job.id },
+        data: {
+          status: "FAILED",
+          attemptCount: 1,
+          lastErrorCode: errMsg.slice(0, 120),
+        },
+      });
+      this.logger.warn(
+        `Transactional email (${input.templateKey}) failed for ${input.to}: ${errMsg}`,
+      );
+    }
+  }
 
   async registerReader(dto: RegisterDto, meta: RequestMetadata) {
     const email = this.passwordService.normalizeEmail(dto.email);
@@ -123,6 +192,19 @@ export class AuthService {
     });
 
     const env = loadEnv();
+    const verifyUrl = `${env.WEB_URL}/verify-email?token=${encodeURIComponent(rawVerifyToken)}`;
+    const verifyEmail = buildEmailVerificationEmail({
+      recipientName: user.name,
+      verifyUrl,
+    });
+    await this.dispatchTransactionalEmail({
+      userId: user.id,
+      to: user.email,
+      templateKey: "EMAIL_VERIFICATION",
+      idempotencyKey: `email_verify:${user.id}:${tokenHash.slice(0, 16)}`,
+      ...verifyEmail,
+    });
+
     return {
       user: {
         id: user.id,
@@ -248,6 +330,7 @@ export class AuthService {
         const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
         const otpId = randomUUID();
 
+        const otpIdempotencyKey = `email_otp:${user.id}:${otpId}`;
         await this.prisma.$transaction(async (tx) => {
           await tx.passwordResetToken.updateMany({
             where: { userId: user.id, purpose: "EMAIL_MFA_OTP", usedAt: null },
@@ -267,11 +350,51 @@ export class AuthService {
               recipientUserId: user.id,
               recipientEmailSnapshot: user.email,
               templateKey: "ADMIN_LOGIN_EMAIL_OTP",
-              idempotencyKey: `email_otp:${user.id}:${otpId}`,
+              idempotencyKey: otpIdempotencyKey,
               status: "QUEUED",
             },
           });
         });
+
+        const env = loadEnv();
+        if (this.emailTransport && env.NODE_ENV !== "test") {
+          const otpEmail = buildEmailOtpEmail({
+            recipientName: user.name,
+            otpCode: otp,
+            expiresMinutes: 10,
+          });
+          try {
+            const sendRes = await this.emailTransport.sendEmail({
+              to: user.email,
+              subject: otpEmail.subject,
+              html: otpEmail.html,
+              text: otpEmail.text,
+              idempotencyKey: otpIdempotencyKey,
+            });
+            await this.prisma.emailJob.updateMany({
+              where: { idempotencyKey: otpIdempotencyKey },
+              data: {
+                status: "SENT",
+                sentAt: new Date(),
+                providerMessageId: sendRes.providerMessageId,
+                attemptCount: 1,
+              },
+            });
+          } catch (err) {
+            const errMsg = err instanceof Error ? err.message : String(err);
+            await this.prisma.emailJob.updateMany({
+              where: { idempotencyKey: otpIdempotencyKey },
+              data: {
+                status: "FAILED",
+                attemptCount: 1,
+                lastErrorCode: errMsg.slice(0, 120),
+              },
+            });
+            this.logger.warn(
+              `Admin OTP email delivery failed for ${this.maskEmail(user.email)}: ${errMsg}`,
+            );
+          }
+        }
 
         await this.auditService.record({
           actorId: user.id,
@@ -281,7 +404,6 @@ export class AuthService {
           ip: meta.ip,
         });
 
-        const env = loadEnv();
         return {
           requiresMfa: true,
           mfaChannel: "EMAIL_OTP",
@@ -572,6 +694,20 @@ export class AuthService {
           purpose: "RESET",
           expiresAt: new Date(Date.now() + 60 * 60 * 1000),
         },
+      });
+
+      const env = loadEnv();
+      const resetUrl = `${env.WEB_URL}/reset-password?token=${encodeURIComponent(rawToken)}`;
+      const resetEmail = buildPasswordResetEmail({
+        recipientName: user.name,
+        resetUrl,
+      });
+      await this.dispatchTransactionalEmail({
+        userId: user.id,
+        to: user.email,
+        templateKey: "PASSWORD_RESET",
+        idempotencyKey: `password_reset:${user.id}:${tokenHash.slice(0, 16)}`,
+        ...resetEmail,
       });
     }
 
