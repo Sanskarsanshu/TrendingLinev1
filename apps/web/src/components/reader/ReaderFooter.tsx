@@ -643,6 +643,9 @@ export function ReaderFooter() {
                 <Link href="/editorial-policy">Editorial Policy</Link>
               </li>
               <li>
+                <a href="/rss.xml">RSS Feed</a>
+              </li>
+              <li>
                 <Link href="/auditor/login">Auditor Studio</Link>
               </li>
               <li>

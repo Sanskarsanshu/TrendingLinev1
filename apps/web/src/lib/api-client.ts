@@ -219,6 +219,12 @@ export interface PublicArticleItem {
   isBreaking: boolean;
   isFeatured: boolean;
   publishedAt: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  seoTitle?: string | null;
+  metaDescription?: string | null;
+  canonicalUrl?: string | null;
+  focusKeyword?: string | null;
   author: {
     id: string;
     name: string;
