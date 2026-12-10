@@ -27,6 +27,7 @@ const envSchema = z.object({
   RESEND_WEBHOOK_SECRET: z.string().optional().default(""),
   EMAIL_UNSUBSCRIBE_SECRET: z.string().optional().default(""),
   RESEND_API_KEY: z.string().optional().default(""),
+  RESEND_FROM_EMAIL: z.string().optional().default(""),
   EMAIL_FROM: z
     .string()
     .optional()

@@ -52,6 +52,7 @@ async function bootstrap(): Promise<void> {
   app.use("/api/v1/auth/login", authRateLimit);
   app.use("/api/v1/auth/register", authRateLimit);
   app.use("/api/v1/auth/forgot-password", authRateLimit);
+  app.use("/api/v1/email/test", authRateLimit);
 
   app.useGlobalFilters(new HttpExceptionFilter());
   app.useGlobalInterceptors(new ResponseInterceptor());

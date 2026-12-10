@@ -18,9 +18,11 @@ import { TotpService } from "../common/crypto/totp.service";
 import { loadEnv } from "../config/env";
 import { PrismaService } from "../prisma/prisma.service";
 import {
+  buildAccountNotificationEmail,
   buildEmailOtpEmail,
   buildEmailVerificationEmail,
   buildPasswordResetEmail,
+  buildWelcomeEmail,
   EmailTransportService,
 } from "../workers/email-transport.service";
 import type {
@@ -256,6 +258,19 @@ export class AuthService {
       entityType: "User",
       entityId: record.userId,
       ip: meta.ip,
+    });
+
+    const env = loadEnv();
+    const welcomeEmail = buildWelcomeEmail({
+      recipientName: record.user.name,
+      dashboardUrl: `${env.WEB_URL}/account`,
+    });
+    await this.dispatchTransactionalEmail({
+      userId: record.userId,
+      to: record.user.email,
+      templateKey: "WELCOME",
+      idempotencyKey: `welcome:${record.userId}:${record.id}`,
+      ...welcomeEmail,
     });
 
     return { verified: true };
@@ -831,6 +846,23 @@ export class AuthService {
       entityId: userId,
       ip: meta.ip,
       metadata: { revokedOtherSessions: otherSessionIds.length },
+    });
+
+    const env = loadEnv();
+    const securityEmail = buildAccountNotificationEmail({
+      recipientName: user.name,
+      headline: "Your password was changed",
+      message:
+        "Your TrendingLines account password was updated. If you did not authorize this change, use password recovery immediately and contact your administrator.",
+      actionLabel: "Review Account Security",
+      actionUrl: `${env.WEB_URL}/portal`,
+    });
+    await this.dispatchTransactionalEmail({
+      userId: user.id,
+      to: user.email,
+      templateKey: "ACCOUNT_NOTIFICATION",
+      idempotencyKey: `pw_changed:${user.id}:${Date.now()}`,
+      ...securityEmail,
     });
 
     return {

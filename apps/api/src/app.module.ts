@@ -12,6 +12,7 @@ import { PermissionsGuard } from "./common/guards/permissions.guard";
 import { RolesGuard } from "./common/guards/roles.guard";
 import { ContentModule } from "./content/content.module";
 import { HealthController } from "./health/health.controller";
+import { EmailModule } from "./email/email.module";
 import { MediaModule } from "./media/media.module";
 import { NotificationsModule } from "./notifications/notifications.module";
 import { PrismaModule } from "./prisma/prisma.module";
@@ -22,6 +23,7 @@ import { WorkersModule } from "./workers/workers.module";
   imports: [
     PrismaModule,
     AuditModule,
+    EmailModule,
     AuthModule,
     AdminModule,
     ContentModule,
