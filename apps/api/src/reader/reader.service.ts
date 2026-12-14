@@ -440,6 +440,33 @@ export class ReaderService {
     });
   }
 
+  async markAllNotificationsRead(userId: string) {
+    const result = await this.prisma.notification.updateMany({
+      where: { recipientUserId: userId, readAt: null },
+      data: { readAt: new Date() },
+    });
+
+    return { updated: result.count };
+  }
+
+  async deleteNotification(userId: string, notificationId: string) {
+    const notification = await this.prisma.notification.findUnique({
+      where: { id: notificationId },
+    });
+    if (!notification || notification.recipientUserId !== userId) {
+      throw new NotFoundException({
+        code: "NOTIFICATION_NOT_FOUND",
+        message: "Notification not found.",
+      });
+    }
+
+    await this.prisma.notification.delete({
+      where: { id: notificationId },
+    });
+
+    return { deleted: true };
+  }
+
   async unsubscribeBySignedToken(token: string) {
     if (!token) {
       throw new BadRequestException({

@@ -90,6 +90,7 @@ export class BackgroundWorkerService implements OnModuleInit, OnModuleDestroy {
     let publishedCount = 0;
 
     for (const art of dueArticles) {
+      let outboxId: string | null = null;
       await this.prisma.$transaction(async (tx) => {
         await tx.article.update({
           where: { id: art.id },
@@ -100,7 +101,7 @@ export class BackgroundWorkerService implements OnModuleInit, OnModuleDestroy {
           },
         });
 
-        await tx.outboxEvent.create({
+        const evt = await tx.outboxEvent.create({
           data: {
             eventType: "ARTICLE_PUBLISHED",
             aggregateId: art.id,
@@ -114,6 +115,27 @@ export class BackgroundWorkerService implements OnModuleInit, OnModuleDestroy {
             status: "PENDING",
           },
         });
+        outboxId = evt.id;
+      });
+
+      if (outboxId) {
+        void this.notificationsService
+          .processArticlePublishedEvent?.(outboxId)
+          ?.catch?.(() => undefined);
+      }
+      void this.notificationsService.createNotification?.({
+        recipientUserId: art.authorId,
+        articleId: art.id,
+        type: "SCHEDULED_ARTICLE_PUBLISHED",
+        title: `Scheduled story went live: ${art.title}`,
+        body: "Your scheduled article was published automatically on TrendingLines.",
+      });
+      void this.notificationsService.notifyActiveAdmins?.({
+        excludeUserId: art.authorId,
+        articleId: art.id,
+        type: "ARTICLE_PUBLISHED_GLOBAL",
+        title: `Scheduled story published: ${art.title}`,
+        body: "Auto-published on schedule and queued for subscriber delivery.",
       });
 
       publishedCount += 1;
@@ -249,6 +271,11 @@ export class BackgroundWorkerService implements OnModuleInit, OnModuleDestroy {
               attemptCount: nextAttempt,
               lastErrorCode: errCode.slice(0, 120),
             },
+          });
+          void this.notificationsService.notifyActiveAdmins?.({
+            type: "EMAIL_DELIVERY_FAILED",
+            title: "Email delivery permanently failed",
+            body: `Template ${job.templateKey} failed after 5 attempts (${errCode.slice(0, 90)}).`,
           });
           failed += 1;
         } else {

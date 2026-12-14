@@ -2,6 +2,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import type { Prisma } from "@trendinglines/database";
 import { PasswordService } from "../common/crypto/password.service";
@@ -14,6 +15,7 @@ import {
   buildPaginationMeta,
   normalizePagination,
 } from "../common/utils/pagination";
+import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import type { RecordArticleViewDto, ReportArticleDto } from "./content.dto";
 
@@ -87,6 +89,9 @@ export class ContentService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(PasswordService) private readonly passwordService: PasswordService,
+    @Optional()
+    @Inject(NotificationsService)
+    private readonly notificationsService?: NotificationsService,
   ) {}
 
   private serializeArticleSummary<
@@ -333,7 +338,7 @@ export class ContentService {
   private async ensurePublishedArticleExists(articleId: string) {
     const article = await this.prisma.article.findFirst({
       where: { id: articleId, status: "PUBLISHED", deletedAt: null },
-      select: { id: true },
+      select: { id: true, title: true, authorId: true, primaryCategoryId: true },
     });
     if (!article) {
       throw new NotFoundException({
@@ -431,7 +436,7 @@ export class ContentService {
     reporterId: string,
     dto: ReportArticleDto,
   ) {
-    await this.ensurePublishedArticleExists(articleId);
+    const article = await this.ensurePublishedArticleExists(articleId);
 
     const report = await this.prisma.articleReport.create({
       data: {
@@ -441,6 +446,25 @@ export class ContentService {
         description: dto.description ?? null,
       },
     });
+
+    if (this.notificationsService) {
+      if (article.authorId !== reporterId) {
+        void this.notificationsService.createNotification({
+          recipientUserId: article.authorId,
+          articleId,
+          type: "CONTENT_FLAGGED",
+          title: `Reader report on "${article.title}"`,
+          body: `Reason: ${dto.reason}. Inspect your article or check moderation feedback.`,
+        });
+      }
+      void this.notificationsService.notifyActiveAdmins({
+        excludeUserId: reporterId,
+        articleId,
+        type: "ARTICLE_REPORT_FILED",
+        title: `Article reported: "${article.title}"`,
+        body: `Reason: ${dto.reason}. Submitted by a reader for editorial review.`,
+      });
+    }
 
     return {
       id: report.id,

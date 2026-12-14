@@ -158,4 +158,59 @@ describe("Notifications Outbox Deduplication & Unsubscribe Security", () => {
       BadRequestException,
     );
   });
+
+  it("respects IN_APP preference opt-outs and dispatches role-scoped notifications cleanly", async () => {
+    const createMock = vi.fn().mockResolvedValue({ id: "n-new" });
+    const prisma = {
+      notificationPreference: {
+        findFirst: vi
+          .fn()
+          .mockResolvedValueOnce({ enabled: false, frequency: "NONE" })
+          .mockResolvedValue(null),
+      },
+      notification: { create: createMock },
+      user: {
+        findMany: vi
+          .fn()
+          .mockResolvedValue([{ id: "admin-1" }, { id: "admin-2" }]),
+      },
+      editorCategoryAssignment: {
+        findMany: vi
+          .fn()
+          .mockResolvedValue([{ editorId: "editor-1" }, { editorId: "editor-2" }]),
+      },
+    } as unknown as PrismaService;
+
+    const service = new NotificationsService(prisma);
+
+    // First call opted out
+    const skipped = await service.createNotification({
+      recipientUserId: "reader-opt-out",
+      type: "SECURITY_ALERT",
+      title: "Opted Out",
+      body: "Should be skipped",
+    });
+    expect(skipped).toBeNull();
+    expect(createMock).not.toHaveBeenCalled();
+
+    // notifyActiveAdmins excluding admin-1 notifies only admin-2
+    const adminNotified = await service.notifyActiveAdmins({
+      type: "MODERATION_ESCALATION",
+      title: "Escalation",
+      body: "Needs review",
+      excludeUserId: "admin-1",
+    });
+    expect(adminNotified).toBe(1);
+
+    // notifyScopedCategoryEditors deduplicates author + scoped editors
+    const editorNotified = await service.notifyScopedCategoryEditors({
+      categoryId: "cat-tech",
+      authorId: "editor-1",
+      type: "CONTENT_FLAGGED",
+      title: "Flagged comment",
+      body: "Inspect comment",
+    });
+    expect(editorNotified).toBe(2);
+    expect(createMock).toHaveBeenCalledTimes(3);
+  });
 });

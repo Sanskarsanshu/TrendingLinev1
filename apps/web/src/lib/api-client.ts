@@ -673,7 +673,7 @@ export const apiClient = {
           method: "DELETE",
         })
       ).data,
-    listNotifications: async (page = 1) =>
+    listNotifications: async (page = 1, limit = 20) =>
       (
         await rawFetch<{
           items: Array<{
@@ -683,14 +683,32 @@ export const apiClient = {
             body: string;
             readAt: string | null;
             createdAt: string;
+            article?: {
+              id: string;
+              title: string;
+              slug: string;
+              primaryCategory: { slug: string };
+            } | null;
           }>;
           unreadCount: number;
-        }>(`/users/me/notifications?page=${page}`)
+        }>(`/users/me/notifications?page=${page}&limit=${limit}`)
       ).data,
     markNotificationRead: async (id: string) =>
       (
         await rawFetch<unknown>(`/users/me/notifications/${id}/read`, {
           method: "PATCH",
+        })
+      ).data,
+    markAllNotificationsRead: async () =>
+      (
+        await rawFetch<{ updated: number }>("/users/me/notifications/read-all", {
+          method: "PATCH",
+        })
+      ).data,
+    deleteNotification: async (id: string) =>
+      (
+        await rawFetch<{ deleted: boolean }>(`/users/me/notifications/${id}`, {
+          method: "DELETE",
         })
       ).data,
     updateNotificationPreference: async (payload: {

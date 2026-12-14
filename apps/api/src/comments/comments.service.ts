@@ -4,12 +4,14 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import type { AuthenticatedPrincipal } from "../common/decorators/auth.decorators";
 import {
   buildPaginationMeta,
   normalizePagination,
 } from "../common/utils/pagination";
+import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import type {
   CreateCommentDto,
@@ -53,6 +55,9 @@ export interface CommentTreeNode {
 export class CommentsService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Optional()
+    @Inject(NotificationsService)
+    private readonly notificationsService?: NotificationsService,
   ) {}
 
   async listArticleComments(
@@ -161,7 +166,7 @@ export class CommentsService {
   ) {
     const article = await this.prisma.article.findFirst({
       where: { id: articleId, status: "PUBLISHED", deletedAt: null },
-      select: { id: true },
+      select: { id: true, title: true, authorId: true },
     });
     if (!article) {
       throw new NotFoundException({
@@ -170,7 +175,7 @@ export class CommentsService {
       });
     }
 
-    return this.prisma.comment.create({
+    const created = await this.prisma.comment.create({
       data: {
         articleId,
         userId,
@@ -184,6 +189,18 @@ export class CommentsService {
         _count: { select: { likes: true } },
       },
     });
+
+    if (this.notificationsService && article.authorId !== userId) {
+      void this.notificationsService.createNotification({
+        recipientUserId: article.authorId,
+        articleId,
+        type: "ARTICLE_COMMENT_RECEIVED",
+        title: `New comment on "${article.title}"`,
+        body: `${created.user.name}: "${dto.content.slice(0, 120)}"`,
+      });
+    }
+
+    return created;
   }
 
   async replyToComment(
@@ -195,10 +212,12 @@ export class CommentsService {
       where: { id: parentId },
       select: {
         id: true,
+        userId: true,
         articleId: true,
         depth: true,
         status: true,
         deletedAt: true,
+        article: { select: { title: true, authorId: true } },
       },
     });
 
@@ -216,7 +235,7 @@ export class CommentsService {
       });
     }
 
-    return this.prisma.comment.create({
+    const created = await this.prisma.comment.create({
       data: {
         articleId: parent.articleId,
         userId,
@@ -230,6 +249,33 @@ export class CommentsService {
         _count: { select: { likes: true } },
       },
     });
+
+    if (this.notificationsService) {
+      if (parent.userId && parent.userId !== userId) {
+        void this.notificationsService.createNotification({
+          recipientUserId: parent.userId,
+          articleId: parent.articleId,
+          type: "COMMENT_REPLY",
+          title: `${created.user.name} replied to your comment`,
+          body: `"${dto.content.slice(0, 120)}"`,
+        });
+      }
+      if (
+        parent.article?.authorId &&
+        parent.article.authorId !== userId &&
+        parent.article.authorId !== parent.userId
+      ) {
+        void this.notificationsService.createNotification({
+          recipientUserId: parent.article.authorId,
+          articleId: parent.articleId,
+          type: "ARTICLE_COMMENT_RECEIVED",
+          title: `New reply on "${parent.article.title}"`,
+          body: `${created.user.name}: "${dto.content.slice(0, 120)}"`,
+        });
+      }
+    }
+
+    return created;
   }
 
   async updateComment(
@@ -352,7 +398,13 @@ export class CommentsService {
   ) {
     const comment = await this.prisma.comment.findFirst({
       where: { id: commentId, deletedAt: null },
-      select: { id: true },
+      select: {
+        id: true,
+        articleId: true,
+        article: {
+          select: { title: true, authorId: true, primaryCategoryId: true },
+        },
+      },
     });
     if (!comment) {
       throw new NotFoundException({
@@ -369,6 +421,27 @@ export class CommentsService {
         details: dto.details ?? null,
       },
     });
+
+    if (this.notificationsService) {
+      if (comment.article?.primaryCategoryId) {
+        void this.notificationsService.notifyScopedCategoryEditors({
+          categoryId: comment.article.primaryCategoryId,
+          authorId: comment.article.authorId,
+          excludeUserId: reporterId,
+          articleId: comment.articleId,
+          type: "CONTENT_FLAGGED",
+          title: `Comment flagged on "${comment.article.title}"`,
+          body: `Reason: ${dto.reason}. Review in Comment Moderation.`,
+        });
+      }
+      void this.notificationsService.notifyActiveAdmins({
+        excludeUserId: reporterId,
+        articleId: comment.articleId,
+        type: "COMMENT_REPORT_FILED",
+        title: `Comment reported (${dto.reason})`,
+        body: `Filed on "${comment.article?.title ?? "article"}". Review in Moderation Desk.`,
+      });
+    }
 
     return {
       id: report.id,

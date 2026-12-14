@@ -184,12 +184,25 @@ export class ReaderController {
     return this.readerService.listNotifications(user.id, page, limit);
   }
 
+  @Patch("users/me/notifications/read-all")
+  markAllNotificationsRead(@CurrentUser() user: AuthenticatedPrincipal) {
+    return this.readerService.markAllNotificationsRead(user.id);
+  }
+
   @Patch("users/me/notifications/:id/read")
   markNotificationRead(
     @CurrentUser() user: AuthenticatedPrincipal,
     @Param("id", ParseUUIDPipe) id: string,
   ) {
     return this.readerService.markNotificationRead(user.id, id);
+  }
+
+  @Delete("users/me/notifications/:id")
+  deleteNotification(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param("id", ParseUUIDPipe) id: string,
+  ) {
+    return this.readerService.deleteNotification(user.id, id);
   }
 
   @Public()

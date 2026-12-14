@@ -16,6 +16,7 @@ import { AuditService } from "../audit/audit.service";
 import { PasswordService } from "../common/crypto/password.service";
 import { TotpService } from "../common/crypto/totp.service";
 import { loadEnv } from "../config/env";
+import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import {
   buildAccountNotificationEmail,
@@ -80,6 +81,9 @@ export class AuthService {
     @Optional()
     @Inject(EmailTransportService)
     private readonly emailTransport?: EmailTransportService,
+    @Optional()
+    @Inject(NotificationsService)
+    private readonly notificationsService?: NotificationsService,
   ) {}
 
   private async dispatchTransactionalEmail(input: {
@@ -261,6 +265,14 @@ export class AuthService {
     });
 
     const env = loadEnv();
+    if (this.notificationsService) {
+      void this.notificationsService.createNotification({
+        recipientUserId: record.userId,
+        type: "ACCOUNT_WELCOME",
+        title: "Welcome to TrendingLines!",
+        body: "Your email address is verified. Personalize your topics and email alerts anytime.",
+      });
+    }
     const welcomeEmail = buildWelcomeEmail({
       recipientName: record.user.name,
       dashboardUrl: `${env.WEB_URL}/account`,
@@ -528,6 +540,21 @@ export class AuthService {
         ip: meta.ip,
       });
 
+      if (this.notificationsService) {
+        void this.notificationsService.createNotification({
+          recipientUserId: existing.session.userId,
+          type: "SECURITY_ALERT",
+          title: "Security alert: suspicious session activity blocked",
+          body: "Refresh token reuse was detected and your active sessions were revoked automatically.",
+        });
+        void this.notificationsService.notifyActiveAdmins({
+          excludeUserId: existing.session.userId,
+          type: "SECURITY_ALERT",
+          title: "Security alert: refresh token reuse detected",
+          body: `Session family ${existing.familyId.slice(0, 8)} was revoked automatically. Inspect Audit Logs.`,
+        });
+      }
+
       throw new UnauthorizedException({
         code: "REFRESH_TOKEN_REUSE_DETECTED",
         message: "Refresh token reuse detected. Session family has been revoked.",
@@ -658,6 +685,15 @@ export class AuthService {
       ip: meta.ip,
     });
 
+    if (this.notificationsService && sessionIds.length > 0) {
+      void this.notificationsService.createNotification({
+        recipientUserId: userId,
+        type: "SECURITY_ALERT",
+        title: "All active sessions signed out",
+        body: `Revoked ${sessionIds.length} active session(s) across your devices.`,
+      });
+    }
+
     return { revokedCount: sessionIds.length };
   }
 
@@ -775,6 +811,15 @@ export class AuthService {
       ip: meta.ip,
     });
 
+    if (this.notificationsService) {
+      void this.notificationsService.createNotification({
+        recipientUserId: record.userId,
+        type: "SECURITY_ALERT",
+        title: "Your password was reset",
+        body: "Your password was reset and all prior sessions were signed out.",
+      });
+    }
+
     return { reset: true };
   }
 
@@ -865,6 +910,18 @@ export class AuthService {
       ...securityEmail,
     });
 
+    if (this.notificationsService) {
+      void this.notificationsService.createNotification({
+        recipientUserId: user.id,
+        type: "SECURITY_ALERT",
+        title: "Your password was changed",
+        body:
+          otherSessionIds.length > 0
+            ? `Password updated and ${otherSessionIds.length} other session(s) signed out.`
+            : "Your account password was updated cleanly.",
+      });
+    }
+
     return {
       changed: true,
       revokedOtherSessions: otherSessionIds.length,
@@ -889,6 +946,17 @@ export class AuthService {
       entityId: userId,
       ip: meta.ip,
     });
+
+    if (this.notificationsService) {
+      void this.notificationsService.createNotification({
+        recipientUserId: userId,
+        type: "SECURITY_ALERT",
+        title: enabled ? "Email OTP MFA enabled" : "Email OTP MFA disabled",
+        body: enabled
+          ? "Two-step Email OTP verification is now active for your sign-ins."
+          : "Email OTP verification was turned off on your account.",
+      });
+    }
 
     return {
       mfaEnabled: user.mfaEnabled,
@@ -941,6 +1009,21 @@ export class AuthService {
       entityId: record.userId,
       ip: meta.ip,
     });
+
+    if (this.notificationsService) {
+      void this.notificationsService.createNotification({
+        recipientUserId: record.userId,
+        type: "ACCOUNT_WELCOME",
+        title: "Welcome to TrendingLines Editor Studio",
+        body: "Your editorial account is active. You can now draft and manage stories in your assigned categories.",
+      });
+      void this.notificationsService.notifyActiveAdmins({
+        excludeUserId: record.userId,
+        type: "EDITOR_INVITE_ACCEPTED",
+        title: `Editor accepted invite: ${dto.name ?? record.user.name}`,
+        body: "A newly provisioned Editor activated their account and is ready in Editor Studio.",
+      });
+    }
 
     return { activated: true };
   }

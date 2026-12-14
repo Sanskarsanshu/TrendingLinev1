@@ -501,6 +501,14 @@ export class EditorService {
       .processArticlePublishedEvent(outboxEvent.id)
       .catch(() => undefined);
 
+    void this.notificationsService.notifyActiveAdmins?.({
+      excludeUserId: principal.id,
+      articleId: updated.id,
+      type: "ARTICLE_PUBLISHED_GLOBAL",
+      title: `New story published: ${updated.title}`,
+      body: `${principal.name} published "${updated.title}".`,
+    });
+
     return {
       article: updated,
       outboxEventId: outboxEvent.id,
@@ -696,7 +704,9 @@ export class EditorService {
     const target = await this.prisma.comment.findUnique({
       where: { id: commentId },
       include: {
-        article: { select: { id: true, authorId: true, primaryCategoryId: true } },
+        article: {
+          select: { id: true, title: true, authorId: true, primaryCategoryId: true },
+        },
       },
     });
     if (!target || target.deletedAt !== null) {
@@ -708,7 +718,7 @@ export class EditorService {
 
     this.assertArticleAccess(principal, target.article);
 
-    return this.prisma.comment.create({
+    const reply = await this.prisma.comment.create({
       data: {
         articleId: target.articleId,
         userId: principal.id,
@@ -729,6 +739,18 @@ export class EditorService {
         },
       },
     });
+
+    if (target.userId !== principal.id) {
+      void this.notificationsService.createNotification?.({
+        recipientUserId: target.userId,
+        articleId: target.articleId,
+        type: "COMMENT_REPLY",
+        title: `${reply.user.name} (Editor) replied to your comment`,
+        body: `On "${target.article.title}": "${dto.content.slice(0, 120)}"`,
+      });
+    }
+
+    return reply;
   }
 
   async moderateComment(
@@ -740,7 +762,9 @@ export class EditorService {
     const comment = await this.prisma.comment.findUnique({
       where: { id: commentId },
       include: {
-        article: { select: { id: true, authorId: true, primaryCategoryId: true } },
+        article: {
+          select: { id: true, title: true, authorId: true, primaryCategoryId: true },
+        },
       },
     });
     if (!comment || comment.deletedAt !== null) {
@@ -783,6 +807,19 @@ export class EditorService {
       },
       ip,
     });
+
+    if (comment.userId !== principal.id) {
+      void this.notificationsService.createNotification?.({
+        recipientUserId: comment.userId,
+        articleId: comment.articleId,
+        type: "COMMENT_STATUS_CHANGED",
+        title:
+          dto.status === "HIDDEN"
+            ? `Your comment on "${comment.article.title}" was hidden`
+            : `Your comment on "${comment.article.title}" is visible again`,
+        body: `Moderator note: ${dto.reason}`,
+      });
+    }
 
     return updated;
   }
@@ -840,6 +877,14 @@ export class EditorService {
       entityId: created.id,
       metadata: { severity: dto.severity, reportedUserId: dto.reportedUserId },
       ip,
+    });
+
+    void this.notificationsService.notifyActiveAdmins?.({
+      excludeUserId: principal.id,
+      articleId: dto.articleId ?? null,
+      type: "MODERATION_ESCALATION",
+      title: `[${dto.severity}] Moderation escalation: ${dto.reason}`,
+      body: `${principal.name} escalated a case (${dto.description.slice(0, 120)}).`,
     });
 
     return created;

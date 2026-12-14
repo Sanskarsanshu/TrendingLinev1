@@ -4,6 +4,7 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import type { Prisma } from "@trendinglines/database";
 import { AuditService } from "../audit/audit.service";
@@ -14,6 +15,7 @@ import {
   normalizePagination,
 } from "../common/utils/pagination";
 import { loadEnv } from "../config/env";
+import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import type {
   AdminUpdateArticleDto,
@@ -35,6 +37,9 @@ export class AdminService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(PasswordService) private readonly passwordService: PasswordService,
     @Inject(AuditService) private readonly auditService: AuditService,
+    @Optional()
+    @Inject(NotificationsService)
+    private readonly notificationsService?: NotificationsService,
   ) {}
 
   async createEditor(
@@ -204,6 +209,15 @@ export class AdminService {
       },
       ip,
     });
+
+    if (this.notificationsService && editorId !== adminId) {
+      void this.notificationsService.createNotification({
+        recipientUserId: editorId,
+        type: "EDITOR_SCOPE_UPDATED",
+        title: "Your Studio permissions were updated",
+        body: `Super Admin updated your scope (${dto.permissions.length} permissions${dto.categoryIds ? `, ${dto.categoryIds.length} categories` : ""}).`,
+      });
+    }
 
     return { updated: true };
   }
@@ -654,6 +668,16 @@ export class AdminService {
       ip,
     });
 
+    if (this.notificationsService && updated.authorId !== adminId) {
+      void this.notificationsService.createNotification({
+        recipientUserId: updated.authorId,
+        articleId: updated.id,
+        type: "ADMIN_ARTICLE_ACTION",
+        title: `Super Admin updated "${updated.title}"`,
+        body: `Article status is now ${updated.status}. Open Editor Studio to review changes.`,
+      });
+    }
+
     return updated;
   }
 
@@ -715,6 +739,16 @@ export class AdminService {
       metadata: { revisionId: revId },
       ip,
     });
+
+    if (this.notificationsService && updated.authorId !== adminId) {
+      void this.notificationsService.createNotification({
+        recipientUserId: updated.authorId,
+        articleId: updated.id,
+        type: "ADMIN_ARTICLE_ACTION",
+        title: `Revision #${revision.revisionNumber} restored on "${updated.title}"`,
+        body: "Super Admin restored a previous article revision.",
+      });
+    }
 
     return updated;
   }
@@ -898,6 +932,9 @@ export class AdminService {
   ) {
     const modCase = await this.prisma.moderationCase.findUnique({
       where: { id: caseId },
+      include: {
+        reporter: { select: { id: true, role: true } },
+      },
     });
     if (!modCase) {
       throw new NotFoundException({
@@ -942,6 +979,22 @@ export class AdminService {
       metadata: { status: dto.status, resolution: dto.resolution },
       ip,
     });
+
+    if (this.notificationsService && modCase.reporterId !== adminId) {
+      const notifType =
+        modCase.reporter.role === "READER"
+          ? "REPORT_RESOLVED"
+          : "ESCALATION_RESOLVED";
+      void this.notificationsService.createNotification({
+        recipientUserId: modCase.reporterId,
+        articleId: modCase.articleId ?? null,
+        type: notifType,
+        title: `Moderation case ${dto.status.toLowerCase()}: ${modCase.reason}`,
+        body: dto.resolution
+          ? `Resolution: ${dto.resolution}`
+          : `Super Admin updated case status to ${dto.status}.`,
+      });
+    }
 
     return updated;
   }

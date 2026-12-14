@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Inject,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from "@nestjs/common";
 import type { EmailJobStatus, Prisma } from "@trendinglines/database";
@@ -119,9 +120,136 @@ export interface ResendWebhookPayload {
 
 @Injectable()
 export class NotificationsService {
+  private readonly logger = new Logger(NotificationsService.name);
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
   ) {}
+
+  async createNotification(input: {
+    recipientUserId: string;
+    type: string;
+    title: string;
+    body: string;
+    articleId?: string | null;
+  }): Promise<{ id: string } | null> {
+    try {
+      const pref = await this.prisma.notificationPreference?.findFirst?.({
+        where: {
+          userId: input.recipientUserId,
+          channel: "IN_APP",
+          notificationType: { in: [input.type, "ALL"] },
+        },
+      });
+      if (pref && (!pref.enabled || pref.frequency === "NONE")) {
+        return null;
+      }
+
+      return await this.prisma.notification.create({
+        data: {
+          recipientUserId: input.recipientUserId,
+          articleId: input.articleId ?? null,
+          type: input.type.slice(0, 60),
+          title: input.title.slice(0, 200),
+          body: input.body,
+        },
+        select: { id: true },
+      });
+    } catch (err) {
+      this.logger.warn(
+        `Skipped in-app notification (${input.type}): ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    }
+  }
+
+  async notifyUsers(
+    recipientUserIds: string[],
+    input: {
+      type: string;
+      title: string;
+      body: string;
+      articleId?: string | null;
+      excludeUserId?: string;
+    },
+  ): Promise<number> {
+    const uniqueIds = Array.from(new Set(recipientUserIds)).filter(
+      (id) => Boolean(id) && id !== input.excludeUserId,
+    );
+    let created = 0;
+    for (const recipientUserId of uniqueIds) {
+      const res = await this.createNotification({
+        recipientUserId,
+        type: input.type,
+        title: input.title,
+        body: input.body,
+        articleId: input.articleId,
+      });
+      if (res) created += 1;
+    }
+    return created;
+  }
+
+  async notifyActiveAdmins(input: {
+    type: string;
+    title: string;
+    body: string;
+    articleId?: string | null;
+    excludeUserId?: string;
+  }): Promise<number> {
+    try {
+      const admins =
+        (await this.prisma.user?.findMany?.({
+          where: {
+            role: "SUPER_ADMIN",
+            status: "ACTIVE",
+            deletedAt: null,
+          },
+          select: { id: true },
+        })) ?? [];
+      return await this.notifyUsers(
+        admins.map((a) => a.id),
+        input,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Failed notifying admins (${input.type}): ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return 0;
+    }
+  }
+
+  async notifyScopedCategoryEditors(input: {
+    categoryId: string;
+    type: string;
+    title: string;
+    body: string;
+    articleId?: string | null;
+    authorId?: string | null;
+    excludeUserId?: string;
+  }): Promise<number> {
+    try {
+      const assignments =
+        (await this.prisma.editorCategoryAssignment?.findMany?.({
+          where: {
+            categoryId: input.categoryId,
+            editor: { role: "EDITOR", status: "ACTIVE", deletedAt: null },
+          },
+          select: { editorId: true },
+        })) ?? [];
+
+      const recipientIds = [
+        ...(input.authorId ? [input.authorId] : []),
+        ...assignments.map((a) => a.editorId),
+      ];
+      return await this.notifyUsers(recipientIds, input);
+    } catch (err) {
+      this.logger.warn(
+        `Failed notifying scoped editors (${input.type}): ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return 0;
+    }
+  }
 
   async processArticlePublishedEvent(outboxEventId: string): Promise<{
     notificationsCreated: number;
@@ -426,6 +554,13 @@ export class NotificationsService {
           },
         });
       }
+
+      await this.notifyActiveAdmins({
+        type: "EMAIL_DELIVERY_FAILED",
+        title: `Email ${eventType === "email.bounced" ? "bounced" : "complaint"} reported`,
+        body: `Resend reported ${eventType} (${targets.length} recipient${targets.length === 1 ? "" : "s"} suppressed).`,
+        articleId: job?.articleId ?? null,
+      });
     }
 
     return { processed: true, deduplicated: false };

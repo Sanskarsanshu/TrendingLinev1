@@ -28,6 +28,11 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/components/shared/AuthProvider";
 import {
+  formatNotificationAge,
+  resolveNotificationHref,
+  useNotifications,
+} from "@/components/shared/useNotifications";
+import {
   CORBEL_STYLE,
   CorbelAvatar,
   CorbelOdometer,
@@ -126,9 +131,12 @@ export function EditorShell({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = React.useState<CorbelTheme>("light");
   const [palette, setPaletteState] = React.useState<CorbelPalette>("pastel");
   const [bell, setBell] = React.useState(false);
-  const [unread, setUnread] = React.useState<Set<string>>(
-    () => new Set(["n1", "n2"]),
-  );
+  const {
+    items: notifications,
+    unreadCount,
+    markRead,
+    markAllRead,
+  } = useNotifications(15);
   const [toasts, setToasts] = React.useState<{ id: number; text: string }[]>(
     [],
   );
@@ -352,31 +360,24 @@ export function EditorShell({ children }: { children: React.ReactNode }) {
     { id: "profile", label: "Profile" },
   ];
 
-  const studioAlerts: {
-    id: string;
-    icon: LucideIcon;
-    text: string;
-    time: string;
-  }[] = [
-    {
-      id: "n1",
-      icon: MessageSquareWarning,
-      text: "Flagged comment awaiting moderation",
-      time: "14 min ago",
-    },
-    {
-      id: "n2",
-      icon: Send,
-      text: "Outbox deduplicated dispatch completed",
-      time: "1 h ago",
-    },
-    {
-      id: "n3",
-      icon: Clock,
-      text: "Scheduled release queued for morning edition",
-      time: "3 h ago",
-    },
-  ];
+  const iconForNotification = (type: string): LucideIcon => {
+    switch (type) {
+      case "CONTENT_FLAGGED":
+      case "ARTICLE_COMMENT_RECEIVED":
+      case "ESCALATION_RESOLVED":
+        return MessageSquareWarning;
+      case "SCHEDULED_ARTICLE_PUBLISHED":
+      case "ARTICLE_PUBLISHED":
+        return Send;
+      case "ADMIN_ARTICLE_ACTION":
+        return FileText;
+      case "EDITOR_SCOPE_UPDATED":
+      case "SECURITY_ALERT":
+        return Settings;
+      default:
+        return Clock;
+    }
+  };
 
   const dockItems: {
     id: string;
@@ -521,7 +522,7 @@ export function EditorShell({ children }: { children: React.ReactNode }) {
                   const inner = (
                     <>
                       <Icon size={18} aria-hidden="true" />
-                      {item.bell && unread.size > 0 && (
+                      {item.bell && unreadCount > 0 && (
                         <span
                           className="absolute right-[11px] top-[10px] h-2 w-2 rounded-full bg-[var(--cb-down)] shadow-[0_0_0_2px_var(--cb-dock)]"
                           aria-hidden="true"
@@ -576,36 +577,63 @@ export function EditorShell({ children }: { children: React.ReactNode }) {
                         transition={{ duration: 0.35, ease: BACK }}
                       >
                         <div className="flex items-center justify-between border-b border-[var(--cb-line)] px-4 py-3.5">
-                          <b className="text-sm font-bold">Studio Alerts</b>
-                          <button
-                            type="button"
-                            className="text-[12.5px] font-semibold text-[var(--cb-primary-ink)] hover:underline"
-                            onClick={() => setUnread(new Set())}
-                          >
-                            Mark all read
-                          </button>
+                          <b className="text-sm font-bold">
+                            Studio Alerts {unreadCount > 0 ? `(${unreadCount})` : ""}
+                          </b>
+                          {unreadCount > 0 && (
+                            <button
+                              type="button"
+                              className="text-[12.5px] font-semibold text-[var(--cb-primary-ink)] hover:underline"
+                              onClick={() => void markAllRead()}
+                            >
+                              Mark all read
+                            </button>
+                          )}
                         </div>
-                        <ul className="m-0 list-none p-0">
-                          {studioAlerts.map((n) => {
-                            const on = unread.has(n.id);
-                            return (
-                              <li
-                                key={n.id}
-                                className={`flex gap-[11px] border-b border-[var(--cb-line)] px-4 py-3 last:border-b-0 ${on ? "bg-[color-mix(in_srgb,var(--cb-primary-soft)_55%,transparent)]" : ""}`}
-                              >
-                                <span className="cb-well grid h-8 w-8 flex-none place-items-center rounded-full text-[var(--cb-primary)]">
-                                  <n.icon size={16} aria-hidden="true" />
-                                </span>
-                                <span className="min-w-0">
-                                  <p className="text-[13.5px]">{n.text}</p>
-                                  <small className="cb-faint text-xs">
-                                    {n.time}
-                                    {on ? " · new" : ""}
-                                  </small>
-                                </span>
-                              </li>
-                            );
-                          })}
+                        <ul className="m-0 max-h-80 list-none overflow-y-auto p-0">
+                          {notifications.length === 0 ? (
+                            <li className="px-4 py-7 text-center text-xs cb-faint">
+                              No studio notifications yet.
+                            </li>
+                          ) : (
+                            notifications.slice(0, 10).map((n) => {
+                              const on = !n.readAt;
+                              const Icon = iconForNotification(n.type);
+                              const targetHref = resolveNotificationHref(n, user?.role);
+                              return (
+                                <li
+                                  key={n.id}
+                                  className={`border-b border-[var(--cb-line)] last:border-b-0 ${on ? "bg-[color-mix(in_srgb,var(--cb-primary-soft)_55%,transparent)]" : ""}`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (on) void markRead(n.id);
+                                      setBell(false);
+                                      router.push(targetHref);
+                                    }}
+                                    className="flex w-full gap-[11px] px-4 py-3 text-left transition-colors hover:bg-[color-mix(in_srgb,var(--cb-line)_35%,transparent)]"
+                                  >
+                                    <span className="cb-well grid h-8 w-8 flex-none place-items-center rounded-full text-[var(--cb-primary)]">
+                                      <Icon size={16} aria-hidden="true" />
+                                    </span>
+                                    <span className="min-w-0 flex-1">
+                                      <p className="text-[13.5px] font-medium leading-snug">
+                                        {n.title}
+                                      </p>
+                                      <p className="mt-0.5 line-clamp-2 text-[12px] cb-muted">
+                                        {n.body}
+                                      </p>
+                                      <small className="cb-faint text-xs">
+                                        {formatNotificationAge(n.createdAt)}
+                                        {on ? " · new" : ""}
+                                      </small>
+                                    </span>
+                                  </button>
+                                </li>
+                              );
+                            })
+                          )}
                         </ul>
                       </motion.div>
                     </div>

@@ -10,12 +10,18 @@ import {
   Mail,
   Shield,
   Sparkles,
+  Trash2,
   UserRound,
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { EditorialImage } from "@/components/reader/EditorialImage";
 import { Button } from "@/components/ui/Button";
 import { useAuth } from "@/components/shared/AuthProvider";
+import {
+  formatNotificationAge,
+  resolveNotificationHref,
+  useNotifications,
+} from "@/components/shared/useNotifications";
 import { apiClient, ApiClientError } from "@/lib/api-client";
 import { ARTICLES, CATEGORIES, CREATORS } from "@/lib/mock-data";
 
@@ -58,20 +64,13 @@ export default function ReaderAccountPage() {
       accentGradient: a.accentGradient,
     })),
   );
-  const [notifications, setNotifications] = React.useState([
-    {
-      id: "n-1",
-      title: "Tech by Sanskar replied to your comment",
-      body: "\"Most mid-sized teams start with vLLM for rapid deployment...\" · 19 mins ago",
-      readAt: null as string | null,
-    },
-    {
-      id: "n-2",
-      title: "New article in Technology: The Future of Edge AI Inference",
-      body: "Single deduplicated notification (Technology + Tech by Sanskar) · Today",
-      readAt: null as string | null,
-    },
-  ]);
+  const {
+    items: liveNotifications,
+    unreadCount,
+    markRead,
+    markAllRead,
+    removeNotification,
+  } = useNotifications(30);
 
   React.useEffect(() => {
     apiClient.categories
@@ -140,22 +139,6 @@ export default function ReaderAccountPage() {
                 accentGradient: fallbackMatch.accentGradient,
               };
             }),
-          );
-        }
-      })
-      .catch(() => undefined);
-
-    apiClient.reader
-      .listNotifications()
-      .then((res) => {
-        if (res.items.length > 0) {
-          setNotifications(
-            res.items.map((n) => ({
-              id: n.id,
-              title: n.title,
-              body: n.body,
-              readAt: n.readAt,
-            })),
           );
         }
       })
@@ -344,6 +327,11 @@ export default function ReaderAccountPage() {
             >
               <Icon className="h-3.5 w-3.5" aria-hidden="true" />
               {item.label}
+              {item.id === "notifications" && unreadCount > 0 && (
+                <span className="rounded-full bg-[var(--brand-crimson)] px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
+                  {unreadCount}
+                </span>
+              )}
             </button>
           );
         })}
@@ -533,45 +521,102 @@ export default function ReaderAccountPage() {
       )}
 
       {tab === "notifications" && (
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-3">
-          <h2 className="text-lg font-bold text-[var(--text-primary)]">
-            In-App Notifications
-          </h2>
-          {notifications.map((n) => (
-            <div
-              key={n.id}
-              className="flex items-start justify-between gap-3 rounded-xl border border-[var(--border-subtle)] p-4"
-            >
-              <div>
-                <p className="text-sm font-semibold text-[var(--text-primary)]">
-                  {n.title}
-                </p>
-                <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                  {n.body}
-                </p>
-              </div>
-              {isAuthenticated && !n.readAt && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    setNotifications((prev) =>
-                      prev.map((row) =>
-                        row.id === n.id
-                          ? { ...row, readAt: new Date().toISOString() }
-                          : row,
-                      ),
-                    );
-                    void apiClient.reader
-                      .markNotificationRead(n.id)
-                      .catch(() => undefined);
-                  }}
-                >
-                  Mark Read
-                </Button>
-              )}
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-bold text-[var(--text-primary)]">
+                In-App Notifications
+              </h2>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Live alerts for published stories, comment replies, moderation updates, and security events.
+              </p>
             </div>
-          ))}
+            {isAuthenticated && unreadCount > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void markAllRead()}
+              >
+                <Check className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                Mark All Read ({unreadCount})
+              </Button>
+            )}
+          </div>
+
+          {!isAuthenticated ? (
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-5 text-xs text-[var(--text-secondary)] flex items-center justify-between gap-3">
+              <span>Sign in to view and manage your live notifications.</span>
+              <Link href="/login">
+                <Button size="sm">Sign In</Button>
+              </Link>
+            </div>
+          ) : liveNotifications.length === 0 ? (
+            <div className="rounded-xl border border-[var(--border-subtle)] p-8 text-center text-xs text-[var(--text-muted)]">
+              You&apos;re all caught up — no notifications right now.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {liveNotifications.map((n) => {
+                const targetHref = resolveNotificationHref(n, user?.role);
+                return (
+                  <div
+                    key={n.id}
+                    className={`flex flex-wrap items-start justify-between gap-3 rounded-xl border p-4 transition-colors ${
+                      !n.readAt
+                        ? "border-[var(--brand-primary)]/35 bg-[var(--brand-primary)]/5"
+                        : "border-[var(--border-subtle)]"
+                    }`}
+                  >
+                    <Link
+                      href={targetHref}
+                      onClick={() => {
+                        if (!n.readAt) void markRead(n.id);
+                      }}
+                      className="min-w-0 flex-1 group"
+                    >
+                      <div className="flex items-center gap-2">
+                        {!n.readAt && (
+                          <span
+                            aria-hidden="true"
+                            className="h-2 w-2 shrink-0 rounded-full bg-[var(--brand-crimson)]"
+                          />
+                        )}
+                        <p className="text-sm font-semibold text-[var(--text-primary)] group-hover:text-[var(--brand-primary)]">
+                          {n.title}
+                        </p>
+                      </div>
+                      <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                        {n.body}
+                      </p>
+                      <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
+                        {formatNotificationAge(n.createdAt)} · {n.type.replaceAll("_", " ")}
+                      </p>
+                    </Link>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {!n.readAt && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void markRead(n.id)}
+                        >
+                          Mark Read
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label="Delete notification"
+                        onClick={() => void removeNotification(n.id)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
       )}
 

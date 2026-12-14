@@ -2,9 +2,14 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { LogOut, Menu, Search, UserRound, X } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Bell, Check, LogOut, Menu, Search, UserRound, X } from "lucide-react";
 import { useAuth } from "@/components/shared/AuthProvider";
+import {
+  formatNotificationAge,
+  resolveNotificationHref,
+  useNotifications,
+} from "@/components/shared/useNotifications";
 import { BrandLogo } from "@/components/shared/BrandLogo";
 import { ThemeToggle } from "@/components/shared/ThemeToggle";
 import { BREAKING_TICKER_ITEMS, CATEGORIES } from "@/lib/mock-data";
@@ -12,8 +17,35 @@ import { cn } from "@/lib/utils";
 
 export function ReaderHeader() {
   const pathname = usePathname();
+  const router = useRouter();
   const { user, isAuthenticated, logout } = useAuth();
+  const { items: notifications, unreadCount, markRead, markAllRead, removeNotification } =
+    useNotifications(15);
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const [bellOpen, setBellOpen] = React.useState(false);
+  const bellWrapRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    setBellOpen(false);
+  }, [pathname]);
+
+  React.useEffect(() => {
+    if (!bellOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (bellWrapRef.current && !bellWrapRef.current.contains(e.target as Node)) {
+        setBellOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setBellOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [bellOpen]);
 
   return (
     <header className="sticky top-0 z-50 w-full shadow-sm">
@@ -68,6 +100,120 @@ export function ReaderHeader() {
             </Link>
 
             <ThemeToggle className="text-slate-200 border-white/15 hover:bg-white/10" />
+
+            {isAuthenticated && (
+              <div ref={bellWrapRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setBellOpen((prev) => !prev)}
+                  aria-label={`Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ""}`}
+                  aria-expanded={bellOpen}
+                  className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 text-slate-200 hover:bg-white/10 transition-colors"
+                >
+                  <Bell className="h-4 w-4" aria-hidden="true" />
+                  {unreadCount > 0 && (
+                    <span className="absolute -right-1 -top-1 inline-flex min-w-[18px] h-[18px] items-center justify-center rounded-full bg-[var(--brand-crimson)] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-[var(--bg-brand-navy)]">
+                      {unreadCount > 9 ? "9+" : unreadCount}
+                    </span>
+                  )}
+                </button>
+
+                {bellOpen && (
+                  <div
+                    role="dialog"
+                    aria-label="Reader notifications"
+                    className="absolute right-0 top-[calc(100%+10px)] z-50 w-[min(360px,calc(100vw-24px))] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl"
+                  >
+                    <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-bold">Notifications</span>
+                        {unreadCount > 0 && (
+                          <span className="rounded-full bg-[var(--brand-crimson)]/12 px-2 py-0.5 text-[11px] font-bold text-[var(--brand-crimson)]">
+                            {unreadCount} new
+                          </span>
+                        )}
+                      </div>
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void markAllRead()}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand-primary)] hover:underline"
+                        >
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          Mark all read
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="max-h-80 overflow-y-auto divide-y divide-[var(--border-subtle)]">
+                      {notifications.length === 0 ? (
+                        <div className="px-4 py-8 text-center text-xs text-[var(--text-muted)]">
+                          You&apos;re all caught up — no notifications yet.
+                        </div>
+                      ) : (
+                        notifications.slice(0, 8).map((n) => {
+                          const targetHref = resolveNotificationHref(n, user?.role);
+                          return (
+                            <div
+                              key={n.id}
+                              className={`flex items-start gap-2.5 px-4 py-3 transition-colors hover:bg-[var(--bg-surface-muted)] ${
+                                !n.readAt ? "bg-[var(--brand-primary)]/5" : ""
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (!n.readAt) void markRead(n.id);
+                                  setBellOpen(false);
+                                  router.push(targetHref);
+                                }}
+                                className="min-w-0 flex-1 text-left"
+                              >
+                                <div className="flex items-center gap-1.5">
+                                  {!n.readAt && (
+                                    <span
+                                      aria-hidden="true"
+                                      className="h-2 w-2 shrink-0 rounded-full bg-[var(--brand-crimson)]"
+                                    />
+                                  )}
+                                  <p className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                                    {n.title}
+                                  </p>
+                                </div>
+                                <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-relaxed text-[var(--text-secondary)]">
+                                  {n.body}
+                                </p>
+                                <p className="mt-1 text-[10.5px] text-[var(--text-muted)]">
+                                  {formatNotificationAge(n.createdAt)}
+                                </p>
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="Dismiss notification"
+                                onClick={() => void removeNotification(n.id)}
+                                className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-canvas)] hover:text-[var(--text-primary)]"
+                              >
+                                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/60 px-4 py-2.5 text-center">
+                      <Link
+                        href="/account"
+                        onClick={() => setBellOpen(false)}
+                        className="text-xs font-semibold text-[var(--brand-primary)] hover:underline"
+                      >
+                        Manage notifications &amp; alerts &rarr;
+                      </Link>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             <Link
               href="/account"

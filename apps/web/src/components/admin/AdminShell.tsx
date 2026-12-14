@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Bell,
   Check,
@@ -28,6 +28,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "@/components/shared/AuthProvider";
+import {
+  formatNotificationAge,
+  resolveNotificationHref,
+  useNotifications,
+} from "@/components/shared/useNotifications";
 import {
   WorkspaceMark,
   type DashboardRange,
@@ -62,7 +67,14 @@ const ADMIN_AVATAR_STORAGE_KEY = "tl-admin-avatar";
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { user, isAuthenticated, logout } = useAuth();
+  const {
+    items: adminNotifications,
+    unreadCount: adminUnreadCount,
+    markRead: markAdminNotifRead,
+    markAllRead: markAllAdminNotifsRead,
+  } = useNotifications(15);
   const { isDark, style } = useAppBlockTheme("auto");
   const rootRef = React.useRef<HTMLDivElement>(null);
   const mainRef = React.useRef<HTMLElement>(null);
@@ -706,13 +718,13 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
               <div className="relative" data-bjork-bell="">
                 <IconButton
-                  label={`Notifications, ${openModerationCount} pending`}
+                  label={`Notifications, ${adminUnreadCount} unread`}
                   pressed={bellOpen}
                   onClick={() => setBellOpen((v) => !v)}
                   className="relative"
                 >
                   <Bell />
-                  {openModerationCount > 0 && (
+                  {(adminUnreadCount > 0 || openModerationCount > 0) && (
                     <span
                       aria-hidden="true"
                       className="absolute right-2 top-2 size-1.5 rounded-full bg-[var(--bjork-accent)] ring-2 ring-[color:var(--bjork-bg)]"
@@ -724,40 +736,86 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
                   <div
                     role="dialog"
                     aria-label="Platform alerts"
-                    className="absolute right-0 top-[calc(100%+8px)] z-40 w-[min(320px,calc(100vw-24px))] overflow-hidden rounded-[14px] border border-[color:var(--bjork-border)] bg-[var(--bjork-menu)] p-1.5 shadow-[var(--bjork-shadow-menu)] backdrop-blur-xl"
+                    className="absolute right-0 top-[calc(100%+8px)] z-40 w-[min(360px,calc(100vw-24px))] overflow-hidden rounded-[14px] border border-[color:var(--bjork-border)] bg-[var(--bjork-menu)] p-1.5 shadow-[var(--bjork-shadow-menu)] backdrop-blur-xl"
                   >
                     <div className="flex items-center justify-between border-b border-[color:var(--bjork-border)] px-2.5 py-2">
                       <span className="text-[12.5px] font-semibold">
-                        Console Alerts
+                        Console Alerts{" "}
+                        {adminUnreadCount > 0 ? `(${adminUnreadCount})` : ""}
                       </span>
-                      <span className="font-mono text-[11px] text-[color:var(--bjork-text-muted)]">
-                        {openModerationCount} open
-                      </span>
+                      {adminUnreadCount > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => void markAllAdminNotifsRead()}
+                          className="text-[11px] font-semibold text-[var(--blk-accent-ink)] hover:underline"
+                        >
+                          Mark all read
+                        </button>
+                      ) : (
+                        <span className="font-mono text-[11px] text-[color:var(--bjork-text-muted)]">
+                          {openModerationCount} queue
+                        </span>
+                      )}
                     </div>
-                    <div className="grid gap-1 py-1.5">
+
+                    <div className="grid max-h-72 gap-0.5 overflow-y-auto py-1.5">
+                      {adminNotifications.length === 0 ? (
+                        <p className="px-2.5 py-4 text-center text-[12px] text-[color:var(--bjork-text-muted)]">
+                          No recent platform alerts.
+                        </p>
+                      ) : (
+                        adminNotifications.slice(0, 8).map((n) => {
+                          const targetHref = resolveNotificationHref(n, user?.role);
+                          const isUnread = !n.readAt;
+                          return (
+                            <button
+                              key={n.id}
+                              type="button"
+                              onClick={() => {
+                                if (isUnread) void markAdminNotifRead(n.id);
+                                setBellOpen(false);
+                                router.push(targetHref);
+                              }}
+                              className={cn(
+                                "w-full rounded-[9px] px-2.5 py-2 text-left text-[12.5px] transition-colors hover:bg-[var(--bjork-surface-hover)]",
+                                isUnread && "bg-[var(--bjork-surface-active)]/70",
+                              )}
+                            >
+                              <div className="flex items-center gap-1.5">
+                                {isUnread && (
+                                  <span
+                                    aria-hidden="true"
+                                    className="size-1.5 shrink-0 rounded-full bg-[var(--bjork-accent)]"
+                                  />
+                                )}
+                                <p className="truncate font-medium">{n.title}</p>
+                              </div>
+                              <p className="mt-0.5 line-clamp-2 text-[11.5px] text-[color:var(--bjork-text-muted)]">
+                                {n.body}
+                              </p>
+                              <p className="mt-0.5 font-mono text-[10.5px] text-[color:var(--bjork-text-soft)]">
+                                {formatNotificationAge(n.createdAt)}
+                              </p>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1 border-t border-[color:var(--bjork-border)] pt-1.5 text-[11.5px]">
                       <Link
                         href="/admin/moderation"
                         onClick={() => setBellOpen(false)}
-                        className="rounded-[9px] px-2.5 py-2 text-[12.5px] transition-colors hover:bg-[var(--bjork-surface-hover)]"
+                        className="rounded-[8px] px-2.5 py-1.5 font-medium hover:bg-[var(--bjork-surface-hover)]"
                       >
-                        <p className="font-medium">
-                          {openModerationCount} moderation escalations pending
-                        </p>
-                        <p className="text-[11.5px] text-[color:var(--bjork-text-muted)]">
-                          Review editor flags in Moderation Center
-                        </p>
+                        Moderation ({openModerationCount})
                       </Link>
                       <Link
                         href="/admin/audit-logs"
                         onClick={() => setBellOpen(false)}
-                        className="rounded-[9px] px-2.5 py-2 text-[12.5px] transition-colors hover:bg-[var(--bjork-surface-hover)]"
+                        className="rounded-[8px] px-2.5 py-1.5 text-right font-medium hover:bg-[var(--bjork-surface-hover)]"
                       >
-                        <p className="font-medium">
-                          Append-only audit stream active
-                        </p>
-                        <p className="text-[11.5px] text-[color:var(--bjork-text-muted)]">
-                          Inspect privileged actions and IP hashes
-                        </p>
+                        Audit Logs &rarr;
                       </Link>
                     </div>
                   </div>
