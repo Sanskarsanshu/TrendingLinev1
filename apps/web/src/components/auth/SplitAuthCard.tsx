@@ -104,10 +104,35 @@ function resolveSafeNextPath(
   return fallback;
 }
 
+const OAUTH_ERROR_MESSAGES = {
+  OAUTH_NOT_CONFIGURED:
+    "Google Sign-In is not configured on this server yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in .env to enable it, or use email and password below.",
+  access_denied: "Google Sign-In was canceled before completion.",
+  OAUTH_STATE_INVALID:
+    "Your Google Sign-In session expired or failed security verification. Please try again.",
+  OAUTH_STAFF_PORTAL_REQUIRED:
+    "Staff accounts cannot sign in via Reader Google OAuth. Please sign in through the Staff Portal (/portal).",
+  EMAIL_RESTRICTED:
+    "This email address is restricted from accessing the platform.",
+  ACCOUNT_NOT_ACTIVE:
+    "This account is suspended, banned, or inactive.",
+  OAUTH_EMAIL_UNVERIFIED:
+    "Your Google account must have a verified email address.",
+  OAUTH_EXCHANGE_FAILED:
+    "Could not verify the authorization code with Google. Please try again.",
+  OAUTH_TOKEN_MISSING:
+    "Google did not return an access token. Please try again.",
+  OAUTH_USERINFO_FAILED:
+    "Could not retrieve your verified Google profile. Please try again.",
+  OAUTH_CALLBACK_MISSING:
+    "Google Sign-In response was incomplete. Please try again.",
+} as const;
+
 export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
   const router = useRouter();
   const { user, isAuthenticated, isLoading, login, register, logout } = useAuth();
   const [nextPath, setNextPath] = React.useState<string | null>(null);
+  const [googleEnabled, setGoogleEnabled] = React.useState<boolean | null>(null);
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
@@ -124,14 +149,48 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
 
   React.useEffect(() => {
     if (typeof window === "undefined") return;
-    const raw = new URLSearchParams(window.location.search).get("next");
-    if (raw) {
-      setNextPath(raw);
+    const params = new URLSearchParams(window.location.search);
+    const rawNext = params.get("next");
+    if (rawNext) {
+      setNextPath(rawNext);
+    }
+    const oauthErr = params.get("oauthError");
+    if (oauthErr) {
+      const known =
+        OAUTH_ERROR_MESSAGES[oauthErr as keyof typeof OAUTH_ERROR_MESSAGES];
+      setErrorMsg(
+        known ??
+          "Could not complete Google Sign-In. Please try again or sign in with email and password.",
+      );
     }
   }, []);
 
   React.useEffect(() => {
+    if (portal !== "reader") return;
+    let cancelled = false;
+    apiClient.auth
+      .providers()
+      .then((res) => {
+        if (!cancelled) {
+          setGoogleEnabled(res.googleEnabled);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setGoogleEnabled(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [portal]);
+
+  React.useEffect(() => {
     if (isLoading || !isAuthenticated || !user) return;
+    if (portal === "reader" && user.role === "READER") {
+      router.replace(resolveSafeNextPath("reader", nextPath, "/account"));
+      return;
+    }
     if (portal === "admin" && user.role === "SUPER_ADMIN") {
       router.replace(resolveSafeNextPath("admin", nextPath, "/admin/dashboard"));
       return;
@@ -326,12 +385,34 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
 
           {portal === "reader" && (
             <>
-              <a href={`${API_BASE_URL}/auth/google`} className="block w-full">
-                <Button type="button" variant="outline" className="w-full">
-                  <GoogleIcon />
-                  Continue with Google
-                </Button>
-              </a>
+              {googleEnabled === false ? (
+                <div className="space-y-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full"
+                    onClick={() => setErrorMsg(OAUTH_ERROR_MESSAGES.OAUTH_NOT_CONFIGURED)}
+                  >
+                    <GoogleIcon />
+                    Continue with Google
+                  </Button>
+                  <p className="text-[11px] text-[var(--text-muted)] text-center">
+                    Add <code>GOOGLE_CLIENT_ID</code> &amp; <code>GOOGLE_CLIENT_SECRET</code> in <code>.env</code> to activate Google Sign-In.
+                  </p>
+                </div>
+              ) : (
+                <a
+                  href={`${API_BASE_URL}/auth/google${
+                    nextPath ? `?next=${encodeURIComponent(nextPath)}` : ""
+                  }`}
+                  className="block w-full"
+                >
+                  <Button type="button" variant="outline" className="w-full">
+                    <GoogleIcon />
+                    Continue with Google
+                  </Button>
+                </a>
+              )}
 
               <div className="flex items-center gap-3">
                 <span className="h-px flex-1 bg-[var(--border-subtle)]" />

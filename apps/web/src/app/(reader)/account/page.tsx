@@ -29,7 +29,8 @@ type Tab = "interests" | "subscriptions" | "bookmarks" | "notifications" | "secu
 
 export default function ReaderAccountPage() {
   const router = useRouter();
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, oauthAccounts, isAuthenticated, logout } = useAuth();
+  const googleLink = oauthAccounts.find((o) => o.provider === "google") ?? null;
   const [tab, setTab] = React.useState<Tab>("interests");
   const [categories, setCategories] = React.useState(CATEGORIES);
   const [sessionsCount, setSessionsCount] = React.useState<number>(1);
@@ -638,6 +639,22 @@ export default function ReaderAccountPage() {
           <p className="text-sm text-[var(--text-secondary)]">
             Sessions use short-lived access JWTs and rotating HttpOnly refresh tokens. You can revoke active devices or initiate DPDPA-compliant account anonymization here.
           </p>
+
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold text-[var(--text-primary)]">
+                Google Sign-In
+              </p>
+              <p className="text-xs text-[var(--text-secondary)]">
+                {googleLink
+                  ? `Connected${googleLink.providerEmail ? ` as ${googleLink.providerEmail}` : ""}`
+                  : "Sign in with Google using the same verified email to link automatically."}
+              </p>
+            </div>
+            <Badge tone={googleLink ? "teal" : "neutral"}>
+              {googleLink ? "Connected" : "Not linked"}
+            </Badge>
+          </div>
 
           {securityFeedback && (
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-4 py-3 text-xs font-medium text-[var(--text-primary)]">

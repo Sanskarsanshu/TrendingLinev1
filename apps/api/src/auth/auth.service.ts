@@ -1119,6 +1119,16 @@ export class AuthService {
     return { mfaEnabled: true, accessToken };
   }
 
+  getAuthProvidersStatus(): { googleEnabled: boolean } {
+    const env = loadEnv();
+    const googleEnabled = Boolean(
+      env.GOOGLE_CLIENT_ID?.trim() &&
+        env.GOOGLE_CLIENT_SECRET?.trim() &&
+        env.GOOGLE_CALLBACK_URL?.trim(),
+    );
+    return { googleEnabled };
+  }
+
   startGoogleOAuth(): {
     authorizationUrl: string;
     state: string;
@@ -1126,7 +1136,7 @@ export class AuthService {
     codeVerifier: string;
   } {
     const env = loadEnv();
-    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+    if (!env.GOOGLE_CLIENT_ID.trim() || !env.GOOGLE_CLIENT_SECRET.trim()) {
       throw new ServiceUnavailableException({
         code: "OAUTH_NOT_CONFIGURED",
         message: "Google OAuth credentials are not configured on this server.",
@@ -1171,7 +1181,7 @@ export class AuthService {
     meta: RequestMetadata,
   ): Promise<SessionTokensResult> {
     const env = loadEnv();
-    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+    if (!env.GOOGLE_CLIENT_ID.trim() || !env.GOOGLE_CLIENT_SECRET.trim()) {
       throw new ServiceUnavailableException({
         code: "OAUTH_NOT_CONFIGURED",
         message: "Google OAuth credentials are not configured.",
@@ -1179,6 +1189,8 @@ export class AuthService {
     }
 
     if (
+      !params.code?.trim() ||
+      !params.state?.trim() ||
       !params.expectedState ||
       params.state !== params.expectedState ||
       !params.codeVerifier
@@ -1189,18 +1201,26 @@ export class AuthService {
       });
     }
 
-    const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        client_id: env.GOOGLE_CLIENT_ID,
-        client_secret: env.GOOGLE_CLIENT_SECRET,
-        code: params.code,
-        code_verifier: params.codeVerifier,
-        grant_type: "authorization_code",
-        redirect_uri: env.GOOGLE_CALLBACK_URL,
-      }),
-    });
+    let tokenRes: globalThis.Response;
+    try {
+      tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          client_id: env.GOOGLE_CLIENT_ID.trim(),
+          client_secret: env.GOOGLE_CLIENT_SECRET.trim(),
+          code: params.code,
+          code_verifier: params.codeVerifier,
+          grant_type: "authorization_code",
+          redirect_uri: env.GOOGLE_CALLBACK_URL,
+        }),
+      });
+    } catch {
+      throw new UnauthorizedException({
+        code: "OAUTH_EXCHANGE_FAILED",
+        message: "Could not reach Google OAuth token endpoint.",
+      });
+    }
 
     if (!tokenRes.ok) {
       throw new UnauthorizedException({
@@ -1217,12 +1237,20 @@ export class AuthService {
       });
     }
 
-    const userinfoRes = await fetch(
-      "https://openidconnect.googleapis.com/v1/userinfo",
-      {
-        headers: { Authorization: `Bearer ${tokenJson.access_token}` },
-      },
-    );
+    let userinfoRes: globalThis.Response;
+    try {
+      userinfoRes = await fetch(
+        "https://openidconnect.googleapis.com/v1/userinfo",
+        {
+          headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+        },
+      );
+    } catch {
+      throw new UnauthorizedException({
+        code: "OAUTH_USERINFO_FAILED",
+        message: "Could not reach Google userinfo endpoint.",
+      });
+    }
 
     if (!userinfoRes.ok) {
       throw new UnauthorizedException({
@@ -1258,7 +1286,7 @@ export class AuthService {
       });
     }
 
-    let linked = await this.prisma.oAuthAccount.findUnique({
+    const linked = await this.prisma.oAuthAccount.findUnique({
       where: {
         provider_providerSubject: {
           provider: "google",
@@ -1269,46 +1297,125 @@ export class AuthService {
     });
 
     let user = linked?.user ?? null;
+    let isNewRegistration = false;
+    let newlyLinked = false;
 
-    if (!user) {
+    if (user) {
+      if (user.role !== "READER") {
+        throw new ForbiddenException({
+          code: "OAUTH_STAFF_PORTAL_REQUIRED",
+          message:
+            "Staff accounts cannot sign in via Reader Google OAuth. Use the Staff Portal.",
+        });
+      }
+    } else {
       const existingByEmail = await this.prisma.user.findUnique({
         where: { email },
       });
-      if (existingByEmail) {
-        throw new ConflictException({
-          code: "OAUTH_ACCOUNT_LINK_REQUIRED",
-          message:
-            "An account with this email already exists. Sign in with your password and link Google from security settings.",
-        });
-      }
 
-      user = await this.prisma.$transaction(async (tx) => {
-        const created = await tx.user.create({
-          data: {
-            name: profile.name?.trim() || email.split("@")[0] || "Reader",
-            email,
-            role: "READER",
-            status: "ACTIVE",
-            emailVerifiedAt: new Date(),
-            profileImageUrl: profile.picture ?? null,
-          },
+      if (existingByEmail) {
+        if (existingByEmail.role !== "READER") {
+          throw new ForbiddenException({
+            code: "OAUTH_STAFF_PORTAL_REQUIRED",
+            message:
+              "Staff accounts cannot sign in via Reader Google OAuth. Use the Staff Portal.",
+          });
+        }
+        if (
+          existingByEmail.deletedAt !== null ||
+          (existingByEmail.status !== "ACTIVE" &&
+            existingByEmail.status !== "PENDING_VERIFICATION")
+        ) {
+          throw new ForbiddenException({
+            code: "ACCOUNT_NOT_ACTIVE",
+            message: "Account is suspended, banned, or inactive.",
+          });
+        }
+
+        user = await this.prisma.$transaction(async (tx) => {
+          await tx.oAuthAccount.create({
+            data: {
+              userId: existingByEmail.id,
+              provider: "google",
+              providerSubject: profile.sub!,
+              providerEmail: email,
+            },
+          });
+          return tx.user.update({
+            where: { id: existingByEmail.id },
+            data: {
+              status: "ACTIVE",
+              emailVerifiedAt: existingByEmail.emailVerifiedAt ?? new Date(),
+              profileImageUrl:
+                existingByEmail.profileImageUrl ?? profile.picture ?? null,
+            },
+          });
         });
-        await tx.oAuthAccount.create({
-          data: {
-            userId: created.id,
-            provider: "google",
-            providerSubject: profile.sub!,
-            providerEmail: email,
-          },
+        newlyLinked = true;
+      } else {
+        user = await this.prisma.$transaction(async (tx) => {
+          const created = await tx.user.create({
+            data: {
+              name: profile.name?.trim() || email.split("@")[0] || "Reader",
+              email,
+              role: "READER",
+              status: "ACTIVE",
+              emailVerifiedAt: new Date(),
+              profileImageUrl: profile.picture ?? null,
+            },
+          });
+          await tx.oAuthAccount.create({
+            data: {
+              userId: created.id,
+              provider: "google",
+              providerSubject: profile.sub!,
+              providerEmail: email,
+            },
+          });
+          return created;
         });
-        return created;
-      });
+        isNewRegistration = true;
+      }
     }
 
     if (user.status !== "ACTIVE" || user.deletedAt !== null) {
       throw new ForbiddenException({
         code: "ACCOUNT_NOT_ACTIVE",
         message: "Account is suspended, banned, or inactive.",
+      });
+    }
+
+    await this.auditService.record({
+      actorId: user.id,
+      action: isNewRegistration
+        ? "READER_GOOGLE_REGISTERED"
+        : newlyLinked
+          ? "GOOGLE_OAUTH_LINKED"
+          : "GOOGLE_OAUTH_LOGIN",
+      entityType: "User",
+      entityId: user.id,
+      ip: meta.ip,
+    });
+
+    if (isNewRegistration) {
+      if (this.notificationsService) {
+        void this.notificationsService.createNotification({
+          recipientUserId: user.id,
+          type: "ACCOUNT_WELCOME",
+          title: "Welcome to TrendingLines!",
+          body: "Your Google account is connected. Personalize your topics and email alerts anytime.",
+        });
+      }
+      const welcomeEmail = buildWelcomeEmail({
+        recipientName: user.name,
+        dashboardUrl: `${env.WEB_URL}/account`,
+      });
+      await this.dispatchTransactionalEmail({
+        userId: user.id,
+        to: user.email,
+        templateKey: "WELCOME",
+        idempotencyKey: `welcome_google:${user.id}`,
+        ...welcomeEmail,
       });
     }
 

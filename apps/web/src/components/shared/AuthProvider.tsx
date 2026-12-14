@@ -14,6 +14,7 @@ interface AuthContextValue {
   user: AuthUserSummary | null;
   permissions: EditorPermissionKey[];
   assignedCategories: Array<{ id: string; name: string; slug: string }>;
+  oauthAccounts: Array<{ provider: string; providerEmail: string | null }>;
   isAuthenticated: boolean;
   isLoading: boolean;
   login: (payload: {
@@ -57,6 +58,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [assignedCategories, setAssignedCategories] = React.useState<
     Array<{ id: string; name: string; slug: string }>
   >([]);
+  const [oauthAccounts, setOauthAccounts] = React.useState<
+    Array<{ provider: string; providerEmail: string | null }>
+  >([]);
   const [isLoading, setIsLoading] = React.useState(true);
 
   const loadMe = React.useCallback(async () => {
@@ -76,10 +80,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       setPermissions(me.permissions ?? []);
       setAssignedCategories(me.assignedCategories ?? []);
+      setOauthAccounts(me.oauthAccounts ?? []);
     } catch {
       setUser(null);
       setPermissions([]);
       setAssignedCategories([]);
+      setOauthAccounts([]);
     }
   }, []);
 
@@ -94,6 +100,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(null);
         setPermissions([]);
         setAssignedCategories([]);
+        setOauthAccounts([]);
       }
     } finally {
       setIsLoading(false);
@@ -134,6 +141,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
       setPermissions([]);
       setAssignedCategories([]);
+      setOauthAccounts([]);
     }
   }, []);
 
@@ -142,6 +150,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user,
       permissions,
       assignedCategories,
+      oauthAccounts,
       isAuthenticated: Boolean(user),
       isLoading,
       login,
@@ -153,6 +162,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user,
       permissions,
       assignedCategories,
+      oauthAccounts,
       isLoading,
       login,
       register,

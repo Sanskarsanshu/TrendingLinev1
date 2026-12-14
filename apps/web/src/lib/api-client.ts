@@ -394,6 +394,12 @@ export const apiClient = {
       );
       return res.data;
     },
+    async providers() {
+      const res = await rawFetch<{ googleEnabled: boolean }>("/auth/providers", {
+        skipAuthRefresh: true,
+      });
+      return res.data;
+    },
     async me() {
       const res = await rawFetch<AuthMeResponse>("/auth/me");
       return res.data;

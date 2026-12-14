@@ -14,6 +14,7 @@ A production-grade, role-based digital news and editorial publishing platform wi
 - **[DESIGN_REQUIREMENTS.md](./DESIGN_REQUIREMENTS.md)** — Consolidated UI/UX tokens, portal layouts, and component inventory.
 - **[docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)** — Modular monolith architecture, auth/RBAC, async email pipeline, and build milestones.
 - **[docs/API_SPECIFICATION.md](./docs/API_SPECIFICATION.md)** — REST `/api/v1` contracts, error envelopes, and permissions.
+- **[docs/GOOGLE_OAUTH_SETUP.md](./docs/GOOGLE_OAUTH_SETUP.md)** — Google Cloud Console OAuth 2.0 + PKCE setup for Reader "Continue with Google".
 - **[docs/RESEND_EMAIL_SETUP.md](./docs/RESEND_EMAIL_SETUP.md)** — Production Resend setup, custom domain DNS verification (SPF/DKIM/MX/DMARC), and email testing guide.
 
 ---

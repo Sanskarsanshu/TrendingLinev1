@@ -219,53 +219,141 @@ export class AuthController {
     });
   }
 
+  private resolveSafeReaderRedirect(rawNext?: string): string {
+    if (!rawNext) return "/account";
+    const trimmed = rawNext.trim();
+    if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
+      return "/account";
+    }
+    const pathnameOnly = trimmed.split("?")[0]?.split("#")[0] ?? trimmed;
+    if (
+      pathnameOnly.startsWith("/admin") ||
+      pathnameOnly.startsWith("/editor") ||
+      pathnameOnly.startsWith("/portal") ||
+      pathnameOnly === "/login" ||
+      pathnameOnly === "/register"
+    ) {
+      return "/account";
+    }
+    return trimmed;
+  }
+
+  private extractErrorCode(err: unknown, fallback: string): string {
+    if (err && typeof err === "object") {
+      const maybeGetResponse = (err as { getResponse?: () => unknown }).getResponse;
+      if (typeof maybeGetResponse === "function") {
+        const payload = maybeGetResponse.call(err);
+        if (payload && typeof payload === "object" && "code" in payload) {
+          const code = (payload as { code?: unknown }).code;
+          if (typeof code === "string" && code.trim()) {
+            return code.trim();
+          }
+        }
+      }
+      if ("code" in err && typeof (err as { code?: unknown }).code === "string") {
+        return ((err as { code: string }).code || fallback).trim();
+      }
+    }
+    return fallback;
+  }
+
+  @Public()
+  @Get("providers")
+  getProviders() {
+    return this.authService.getAuthProvidersStatus();
+  }
+
   @Public()
   @Get("google")
-  startGoogle(@Res() res: Response) {
+  startGoogle(
+    @Query("next") next: string | undefined,
+    @Res() res: Response,
+  ) {
     const env = loadEnv();
     const isProd = env.NODE_ENV === "production";
-    const { authorizationUrl, state, codeVerifier } =
-      this.authService.startGoogleOAuth();
+    try {
+      const { authorizationUrl, state, codeVerifier } =
+        this.authService.startGoogleOAuth();
 
-    res.cookie("tl_oauth_state", state, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: isProd,
-      maxAge: 10 * 60 * 1000,
-      path: "/api/v1/auth/google",
-    });
-    res.cookie("tl_oauth_pkce", codeVerifier, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: isProd,
-      maxAge: 10 * 60 * 1000,
-      path: "/api/v1/auth/google",
-    });
-    res.redirect(authorizationUrl);
+      const cookieOptions = {
+        httpOnly: true,
+        sameSite: "lax" as const,
+        secure: isProd,
+        maxAge: 10 * 60 * 1000,
+        path: "/api/v1/auth/google",
+      };
+
+      res.cookie("tl_oauth_state", state, cookieOptions);
+      res.cookie("tl_oauth_pkce", codeVerifier, cookieOptions);
+
+      const safeNext = this.resolveSafeReaderRedirect(next);
+      if (safeNext !== "/account") {
+        res.cookie("tl_oauth_next", safeNext, cookieOptions);
+      } else {
+        res.clearCookie("tl_oauth_next", { path: "/api/v1/auth/google" });
+      }
+
+      res.redirect(authorizationUrl);
+    } catch (err) {
+      const code = this.extractErrorCode(err, "OAUTH_NOT_CONFIGURED");
+      res.redirect(
+        `${env.WEB_URL}/login?oauthError=${encodeURIComponent(code)}`,
+      );
+    }
   }
 
   @Public()
   @Get("google/callback")
   async googleCallback(
-    @Query("code") code: string,
-    @Query("state") state: string,
+    @Query("code") code: string | undefined,
+    @Query("state") state: string | undefined,
+    @Query("error") oauthError: string | undefined,
     @Req() req: Request,
     @Res() res: Response,
   ) {
+    const env = loadEnv();
     const expectedState = req.cookies?.tl_oauth_state as string | undefined;
     const codeVerifier = req.cookies?.tl_oauth_pkce as string | undefined;
-
-    const result = await this.authService.completeGoogleOAuth(
-      { code, state, expectedState, codeVerifier },
-      { ip: req.ip, userAgent: req.headers["user-agent"] },
+    const safeNext = this.resolveSafeReaderRedirect(
+      req.cookies?.tl_oauth_next as string | undefined,
     );
 
     res.clearCookie("tl_oauth_state", { path: "/api/v1/auth/google" });
     res.clearCookie("tl_oauth_pkce", { path: "/api/v1/auth/google" });
-    this.setAuthCookies(res, result.refreshToken, result.csrfToken, result.refreshExpiresAt);
+    res.clearCookie("tl_oauth_next", { path: "/api/v1/auth/google" });
 
-    const env = loadEnv();
-    res.redirect(`${env.WEB_URL}/account`);
+    if (oauthError) {
+      res.redirect(
+        `${env.WEB_URL}/login?oauthError=${encodeURIComponent(oauthError)}`,
+      );
+      return;
+    }
+
+    if (!code || !state) {
+      res.redirect(`${env.WEB_URL}/login?oauthError=OAUTH_CALLBACK_MISSING`);
+      return;
+    }
+
+    try {
+      const result = await this.authService.completeGoogleOAuth(
+        { code, state, expectedState, codeVerifier },
+        { ip: req.ip, userAgent: req.headers["user-agent"] },
+      );
+
+      this.setAuthCookies(
+        res,
+        result.refreshToken,
+        result.csrfToken,
+        result.refreshExpiresAt,
+      );
+
+      res.redirect(`${env.WEB_URL}${safeNext}`);
+    } catch (err) {
+      const errorCode = this.extractErrorCode(err, "OAUTH_CALLBACK_FAILED");
+      res.redirect(
+        `${env.WEB_URL}/login?oauthError=${encodeURIComponent(errorCode)}`,
+      );
+    }
   }
 
   private setAuthCookies(

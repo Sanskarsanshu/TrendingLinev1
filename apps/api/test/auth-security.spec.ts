@@ -1,10 +1,15 @@
-import { ForbiddenException, UnauthorizedException } from "@nestjs/common";
+import {
+  ForbiddenException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from "@nestjs/common";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthService } from "../src/auth/auth.service";
 import type { AuditService } from "../src/audit/audit.service";
 import { PasswordService } from "../src/common/crypto/password.service";
 import { TotpService } from "../src/common/crypto/totp.service";
 import { resetEnvCacheForTesting } from "../src/config/env";
+import type { NotificationsService } from "../src/notifications/notifications.service";
 import type { PrismaService } from "../src/prisma/prisma.service";
 import { bootstrapSuperAdmin } from "../src/scripts/bootstrap-super-admin";
 
@@ -328,6 +333,251 @@ describe("Auth Security & Single Super Admin Bootstrap", () => {
         { ip: "127.0.0.1" },
       );
       expect("accessToken" in step2).toBe(true);
+    }
+  });
+
+  it("reports Google OAuth readiness and enforces PKCE/config checks", () => {
+    delete process.env.GOOGLE_CLIENT_ID;
+    delete process.env.GOOGLE_CLIENT_SECRET;
+    resetEnvCacheForTesting();
+
+    const auth = new AuthService(
+      {} as PrismaService,
+      passwordService,
+      totpService,
+      { record: vi.fn() } as unknown as AuditService,
+    );
+
+    expect(auth.getAuthProvidersStatus()).toEqual({ googleEnabled: false });
+    expect(() => auth.startGoogleOAuth()).toThrow(ServiceUnavailableException);
+
+    process.env.GOOGLE_CLIENT_ID = "google-client-id-123";
+    process.env.GOOGLE_CLIENT_SECRET = "google-client-secret-456";
+    process.env.GOOGLE_CALLBACK_URL =
+      "http://localhost:4000/api/v1/auth/google/callback";
+    resetEnvCacheForTesting();
+
+    expect(auth.getAuthProvidersStatus()).toEqual({ googleEnabled: true });
+    const started = auth.startGoogleOAuth();
+    expect(started.authorizationUrl).toContain(
+      "https://accounts.google.com/o/oauth2/v2/auth?",
+    );
+    expect(started.authorizationUrl).toContain("code_challenge_method=S256");
+    expect(started.state.length).toBeGreaterThan(10);
+    expect(started.codeVerifier.length).toBeGreaterThan(20);
+  });
+
+  it("creates a verified reader on new Google OAuth callback and emits welcome notification", async () => {
+    process.env.GOOGLE_CLIENT_ID = "google-client-id-123";
+    process.env.GOOGLE_CLIENT_SECRET = "google-client-secret-456";
+    process.env.GOOGLE_CALLBACK_URL =
+      "http://localhost:4000/api/v1/auth/google/callback";
+    resetEnvCacheForTesting();
+
+    const originalFetch = global.fetch;
+    global.fetch = vi.fn().mockImplementation(async (url: string) => {
+      if (url.includes("oauth2.googleapis.com/token")) {
+        return new Response(JSON.stringify({ access_token: "g-access-tok" }), {
+          status: 200,
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          sub: "google-sub-999",
+          email: "NewReader@gmail.com",
+          email_verified: true,
+          name: "New Google Reader",
+          picture: "https://example.com/avatar.png",
+        }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+
+    try {
+      const auditRecord = vi.fn().mockResolvedValue(undefined);
+      const createNotification = vi.fn().mockResolvedValue(undefined);
+      const createdUser = {
+        id: "usr-google-new",
+        name: "New Google Reader",
+        email: "newreader@gmail.com",
+        role: "READER",
+        status: "ACTIVE",
+        deletedAt: null,
+        mustChangePassword: false,
+        mfaEnabled: false,
+      };
+
+      const prismaMock = {
+        userBan: { findUnique: vi.fn().mockResolvedValue(null) },
+        oAuthAccount: { findUnique: vi.fn().mockResolvedValue(null) },
+        user: { findUnique: vi.fn().mockResolvedValue(null) },
+        $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            user: { create: vi.fn().mockResolvedValue(createdUser) },
+            oAuthAccount: { create: vi.fn().mockResolvedValue({}) },
+            session: {
+              create: vi.fn().mockResolvedValue({ id: "sess-g-1" }),
+            },
+            refreshToken: { create: vi.fn().mockResolvedValue({}) },
+          }),
+        ),
+      } as unknown as PrismaService;
+
+      const auth = new AuthService(
+        prismaMock,
+        passwordService,
+        totpService,
+        { record: auditRecord } as unknown as AuditService,
+        undefined,
+        {
+          createNotification,
+        } as unknown as NotificationsService,
+      );
+
+      const res = await auth.completeGoogleOAuth(
+        {
+          code: "auth-code-1",
+          state: "state-abc",
+          expectedState: "state-abc",
+          codeVerifier: "verifier-xyz",
+        },
+        { ip: "127.0.0.1" },
+      );
+
+      expect(res.user.email).toBe("newreader@gmail.com");
+      expect(res.user.role).toBe("READER");
+      expect(res.accessToken).toBeTruthy();
+      expect(auditRecord).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actorId: "usr-google-new",
+          action: "READER_GOOGLE_REGISTERED",
+        }),
+      );
+      expect(createNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recipientUserId: "usr-google-new",
+          type: "ACCOUNT_WELCOME",
+        }),
+      );
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it("auto-links verified existing reader and blocks staff accounts on Google OAuth", async () => {
+    process.env.GOOGLE_CLIENT_ID = "google-client-id-123";
+    process.env.GOOGLE_CLIENT_SECRET = "google-client-secret-456";
+    process.env.GOOGLE_CALLBACK_URL =
+      "http://localhost:4000/api/v1/auth/google/callback";
+    resetEnvCacheForTesting();
+
+    const originalFetch = global.fetch;
+    global.fetch = vi
+      .fn()
+      .mockImplementation(async (url: string) => {
+        if (url.includes("oauth2.googleapis.com/token")) {
+          return new Response(
+            JSON.stringify({ access_token: "g-access-tok" }),
+            { status: 200 },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            sub: "google-sub-existing",
+            email: "existing@gmail.com",
+            email_verified: true,
+            name: "Existing Reader",
+          }),
+          { status: 200 },
+        );
+      }) as typeof fetch;
+
+    try {
+      const oauthCreate = vi.fn().mockResolvedValue({});
+      const auditRecord = vi.fn().mockResolvedValue(undefined);
+      const existingReader = {
+        id: "usr-reader-1",
+        name: "Existing Reader",
+        email: "existing@gmail.com",
+        role: "READER",
+        status: "ACTIVE",
+        emailVerifiedAt: new Date(),
+        profileImageUrl: null,
+        deletedAt: null,
+        mustChangePassword: false,
+        mfaEnabled: false,
+      };
+
+      const prismaMock = {
+        userBan: { findUnique: vi.fn().mockResolvedValue(null) },
+        oAuthAccount: { findUnique: vi.fn().mockResolvedValue(null) },
+        user: { findUnique: vi.fn().mockResolvedValue(existingReader) },
+        $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            oAuthAccount: { create: oauthCreate },
+            user: { update: vi.fn().mockResolvedValue(existingReader) },
+            session: {
+              create: vi.fn().mockResolvedValue({ id: "sess-g-link" }),
+            },
+            refreshToken: { create: vi.fn().mockResolvedValue({}) },
+          }),
+        ),
+      } as unknown as PrismaService;
+
+      const auth = new AuthService(
+        prismaMock,
+        passwordService,
+        totpService,
+        { record: auditRecord } as unknown as AuditService,
+      );
+
+      const linkedSession = await auth.completeGoogleOAuth(
+        {
+          code: "code-1",
+          state: "st-1",
+          expectedState: "st-1",
+          codeVerifier: "ver-1",
+        },
+        { ip: "127.0.0.1" },
+      );
+
+      expect(oauthCreate).toHaveBeenCalledTimes(1);
+      expect(auditRecord).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "GOOGLE_OAUTH_LINKED" }),
+      );
+      expect(linkedSession.user.id).toBe("usr-reader-1");
+
+      // Staff email must remain blocked from Reader Google OAuth
+      (prismaMock.user.findUnique as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        ...existingReader,
+        role: "EDITOR",
+      });
+      await expect(
+        auth.completeGoogleOAuth(
+          {
+            code: "code-2",
+            state: "st-2",
+            expectedState: "st-2",
+            codeVerifier: "ver-2",
+          },
+          { ip: "127.0.0.1" },
+        ),
+      ).rejects.toThrow(ForbiddenException);
+
+      // Invalid state rejected before contacting Google
+      await expect(
+        auth.completeGoogleOAuth(
+          {
+            code: "code-3",
+            state: "wrong",
+            expectedState: "expected",
+            codeVerifier: "ver-3",
+          },
+          { ip: "127.0.0.1" },
+        ),
+      ).rejects.toThrow(UnauthorizedException);
+    } finally {
+      global.fetch = originalFetch;
     }
   });
 });
