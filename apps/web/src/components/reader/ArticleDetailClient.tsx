@@ -6,16 +6,23 @@ import { useParams } from "next/navigation";
 import {
   ArrowLeft,
   Bookmark,
+  BookOpen,
   Camera,
   Check,
+  ChevronRight,
+  Clock,
+  Eye,
   Flag,
   Heart,
   Maximize2,
+  MessageCircle,
   MessageSquare,
   Plus,
   Send,
   Share2,
   ShieldCheck,
+  Sparkles,
+  TrendingUp,
   X,
 } from "lucide-react";
 import {
@@ -68,8 +75,13 @@ export function ArticleDetailClient({
   const [related, setRelated] = React.useState<ArticleFixture[]>(
     ARTICLES.filter((a) => a.id !== initialMapped.id).slice(0, 4),
   );
+  const [trending, setTrending] = React.useState<ArticleFixture[]>(() =>
+    [...ARTICLES].sort((a, b) => b.views - a.views).slice(0, 5),
+  );
   const [progress, setProgress] = React.useState(0);
   const [fontSize, setFontSize] = React.useState<"sm" | "md" | "lg">("md");
+  const [focusMode, setFocusMode] = React.useState(false);
+  const [shareUrl, setShareUrl] = React.useState("");
   const [liked, setLiked] = React.useState(
     Boolean(initialLiveArticle?.viewerState?.likedByMe),
   );
@@ -165,6 +177,18 @@ export function ArticleDetailClient({
     return () => {
       active = false;
     };
+  }, [slug]);
+
+  React.useEffect(() => {
+    setShareUrl(window.location.href);
+    apiClient.articles
+      .trending(5)
+      .then((items) => {
+        if (items.length > 0) {
+          setTrending(items.map(mapPublicArticleToFixture));
+        }
+      })
+      .catch(() => undefined);
   }, [slug]);
 
   React.useEffect(() => {
@@ -369,6 +393,24 @@ export function ArticleDetailClient({
         ? "prose-lg"
         : "prose-base";
 
+  const keyHighlights = React.useMemo(() => {
+    const points: string[] = [];
+    for (const sec of article.sections) {
+      if (sec.bullets) {
+        for (const b of sec.bullets) {
+          if (points.length < 4 && b.trim()) points.push(b.trim());
+        }
+      }
+      if (points.length < 3 && sec.heading?.trim()) {
+        points.push(sec.heading.trim());
+      }
+    }
+    if (points.length === 0 && article.subtitle) {
+      points.push(article.subtitle);
+    }
+    return points.slice(0, 4);
+  }, [article]);
+
   const galleryPositionIdx =
     article.sections.length > 1 ? 0 : article.sections.length - 1;
 
@@ -507,19 +549,50 @@ export function ArticleDetailClient({
         />
       </div>
 
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+      <div className="mx-auto max-w-7xl px-4 py-6 pb-20 sm:px-6 lg:pb-10">
+        {/* NDTV-Style Breadcrumb + Reader Controls Bar */}
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-3">
+          <nav
+            aria-label="Breadcrumb"
+            className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-[var(--text-muted)] min-w-0"
           >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            Back to Homepage
-          </Link>
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1 font-semibold text-[var(--text-secondary)] hover:text-[var(--brand-primary)]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              Home
+            </Link>
+            <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <Link
+              href={`/categories/${article.categorySlug}`}
+              className="font-bold text-[var(--brand-crimson)] hover:underline"
+            >
+              {article.categoryName}
+            </Link>
+            <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="max-w-[260px] truncate text-[var(--text-secondary)] sm:max-w-md">
+              {article.title}
+            </span>
+          </nav>
 
           <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-[var(--text-muted)]">
-              Text size:
+            <button
+              type="button"
+              onClick={() => setFocusMode((prev) => !prev)}
+              aria-pressed={focusMode}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                focusMode
+                  ? "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white"
+                  : "border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]"
+              }`}
+            >
+              <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+              {focusMode ? "Exit Focus" : "Focus Mode"}
+            </button>
+
+            <span className="hidden sm:inline text-xs font-medium text-[var(--text-muted)]">
+              Text:
             </span>
             {(["sm", "md", "lg"] as const).map((sz) => (
               <button
@@ -541,72 +614,121 @@ export function ArticleDetailClient({
         {/* 3-Column Editorial Layout */}
         <div className="grid gap-8 lg:grid-cols-12">
           {/* Left Sticky Controls */}
-          <aside className="hidden lg:flex lg:col-span-1 flex-col items-center gap-3 sticky top-36 self-start">
-            <button
-              type="button"
-              onClick={() => void handleToggleLike()}
-              aria-label="Like article"
-              className={`flex h-10 w-10 items-center justify-center rounded-full border transition-colors ${
-                liked
-                  ? "border-[var(--brand-crimson)] bg-[var(--brand-crimson)] text-white"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <Heart className="h-4 w-4" aria-hidden="true" />
-            </button>
-            <span className="text-xs font-semibold text-[var(--text-muted)]">
-              {Math.max(0, article.likes + likeDelta)}
-            </span>
+          {!focusMode && (
+            <aside className="hidden lg:flex lg:col-span-1 flex-col items-center gap-2.5 sticky top-44 self-start">
+              <button
+                type="button"
+                onClick={() => void handleToggleLike()}
+                aria-label="Like article"
+                title="Like story"
+                className={`flex h-10 w-10 items-center justify-center rounded-full border transition-colors ${
+                  liked
+                    ? "border-[var(--brand-crimson)] bg-[var(--brand-crimson)] text-white"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Heart
+                  className={`h-4 w-4 ${liked ? "fill-current" : ""}`}
+                  aria-hidden="true"
+                />
+              </button>
+              <span className="text-[11px] font-bold text-[var(--text-muted)]">
+                {Math.max(0, article.likes + likeDelta)}
+              </span>
 
-            <button
-              type="button"
-              onClick={() => void handleToggleBookmark()}
-              aria-label="Bookmark article"
-              className={`mt-2 flex h-10 w-10 items-center justify-center rounded-full border transition-colors ${
-                bookmarked
-                  ? "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white"
-                  : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <Bookmark className="h-4 w-4" aria-hidden="true" />
-            </button>
+              <a
+                href="#comments"
+                aria-label="Jump to comments"
+                title="Jump to comments"
+                className="mt-1 flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)] transition-colors"
+              >
+                <MessageCircle className="h-4 w-4" aria-hidden="true" />
+              </a>
+              <span className="text-[11px] font-bold text-[var(--text-muted)]">
+                {comments.length}
+              </span>
 
-            <button
-              type="button"
-              onClick={handleShare}
-              aria-label="Copy article link"
-              className="mt-2 flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            >
-              {copied ? (
-                <Check className="h-4 w-4 text-emerald-600" aria-hidden="true" />
-              ) : (
-                <Share2 className="h-4 w-4" aria-hidden="true" />
-              )}
-            </button>
-          </aside>
+              <button
+                type="button"
+                onClick={() => void handleToggleBookmark()}
+                aria-label="Bookmark article"
+                title={bookmarked ? "Saved" : "Save story"}
+                className={`mt-1 flex h-10 w-10 items-center justify-center rounded-full border transition-colors ${
+                  bookmarked
+                    ? "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <Bookmark
+                  className={`h-4 w-4 ${bookmarked ? "fill-current" : ""}`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleShare}
+                aria-label="Copy article link"
+                title="Copy link"
+                className="mt-1 flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                {copied ? (
+                  <Check
+                    className="h-4 w-4 text-emerald-600"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Share2 className="h-4 w-4" aria-hidden="true" />
+                )}
+              </button>
+
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(
+                  `${article.title}${shareUrl ? ` ${shareUrl}` : ""}`,
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Share on WhatsApp"
+                title="Share on WhatsApp"
+                className="mt-1 flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[11px] font-extrabold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10"
+              >
+                WA
+              </a>
+            </aside>
+          )}
 
           {/* Center Article Reading Column */}
-          <article className="lg:col-span-7 space-y-6">
+          <article
+            className={`space-y-6 ${
+              focusMode ? "lg:col-span-8 lg:col-start-3" : "lg:col-span-7"
+            }`}
+          >
             <header className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
                 <Link href={`/categories/${article.categorySlug}`}>
                   <Badge tone="crimson">{article.categoryName}</Badge>
                 </Link>
-                {article.tags.map((tag) => (
-                  <Badge key={tag} tone="neutral">
-                    {tag}
-                  </Badge>
-                ))}
+                {article.isBreaking && (
+                  <Badge tone="danger">Breaking Dispatch</Badge>
+                )}
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-muted)]">
+                  <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                  {article.readTimeMinutes} min read
+                </span>
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-muted)]">
+                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                  {article.views.toLocaleString()} views
+                </span>
               </div>
 
-              <h1 className="font-serif text-3xl font-semibold leading-tight text-[var(--text-primary)] sm:text-4xl">
+              <h1 className="font-serif text-3xl font-bold leading-[1.15] tracking-tight text-[var(--text-primary)] sm:text-[2.35rem]">
                 {article.title}
               </h1>
-              <p className="text-lg leading-relaxed text-[var(--text-secondary)]">
+              <p className="text-base sm:text-lg leading-relaxed text-[var(--text-secondary)]">
                 {article.subtitle}
               </p>
 
-              <div className="flex flex-wrap items-center justify-between gap-4 border-y border-[var(--border-subtle)] py-4">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-y border-[var(--border-subtle)] py-3.5">
                 <div className="flex items-center gap-3">
                   <span className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--brand-primary)] text-xs font-bold text-white ring-2 ring-[var(--border-subtle)]">
                     {authorCreator?.avatarUrl ? (
@@ -628,7 +750,7 @@ export function ArticleDetailClient({
                       {article.authorName}
                     </p>
                     <p className="text-xs text-[var(--text-muted)]">
-                      {article.authorRoleLabel} · {article.publishedAt}
+                      {article.authorRoleLabel} · Updated {article.publishedAt}
                     </p>
                   </div>
                 </div>
@@ -639,49 +761,8 @@ export function ArticleDetailClient({
                   iconLeft={followingAuthor ? <Check /> : <Plus />}
                   onClick={() => void handleToggleFollowAuthor()}
                 >
-                  {followingAuthor ? "Following Creator" : "Follow Creator"}
+                  {followingAuthor ? "Following" : "Follow Author"}
                 </Button>
-              </div>
-
-              {/* Mobile Quick Actions */}
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2 lg:hidden">
-                <button
-                  type="button"
-                  onClick={() => void handleToggleLike()}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]"
-                >
-                  <Heart
-                    className={`h-4 w-4 ${liked ? "text-[var(--brand-crimson)] fill-current" : ""}`}
-                    aria-hidden="true"
-                  />
-                  {Math.max(0, article.likes + likeDelta)}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleToggleBookmark()}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]"
-                >
-                  <Bookmark
-                    className={`h-4 w-4 ${bookmarked ? "text-[var(--brand-primary)] fill-current" : ""}`}
-                    aria-hidden="true"
-                  />
-                  {bookmarked ? "Saved" : "Save"}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleShare}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]"
-                >
-                  {copied ? (
-                    <Check
-                      className="h-4 w-4 text-emerald-600"
-                      aria-hidden="true"
-                    />
-                  ) : (
-                    <Share2 className="h-4 w-4" aria-hidden="true" />
-                  )}
-                  {copied ? "Copied" : "Share"}
-                </button>
               </div>
             </header>
 
@@ -705,7 +786,7 @@ export function ArticleDetailClient({
                   <div className="relative z-10 flex w-full items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 rounded-lg bg-black/50 px-3 py-1.5 text-xs font-medium backdrop-blur-xs">
                       <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                      Editorial Cover · {article.categoryName}
+                      {article.categoryName} Visual Desk
                     </span>
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-black/55 px-3 py-1 text-xs font-semibold text-white backdrop-blur-xs group-hover:bg-black/80 transition-colors">
                       <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -727,9 +808,30 @@ export function ArticleDetailClient({
               </figcaption>
             </figure>
 
-            {/* Sanitized Structured Article Content + Inline Figures + Photo Gallery */}
+            {/* NDTV-Style Story Highlights Card */}
+            {keyHighlights.length > 0 && (
+              <div className="rounded-xl border border-[var(--border-subtle)] border-l-4 border-l-[var(--brand-crimson)] bg-[var(--bg-surface)] p-4 sm:p-5 shadow-xs">
+                <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[var(--brand-crimson)]">
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  Key Highlights
+                </div>
+                <ul className="mt-2.5 space-y-2">
+                  {keyHighlights.map((point, i) => (
+                    <li
+                      key={i}
+                      className="flex items-start gap-2.5 text-sm leading-relaxed text-[var(--text-primary)]"
+                    >
+                      <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--brand-crimson)]" />
+                      <span>{point}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Sanitized Structured Article Content + Inline Figures + Read Also Box */}
             <div
-              className={`prose dark:prose-invert max-w-[68ch] ${proseSizeClass} text-[var(--text-primary)]`}
+              className={`prose dark:prose-invert max-w-[68ch] prose-headings:font-serif prose-headings:font-semibold prose-blockquote:border-l-[var(--brand-crimson)] leading-[1.8] ${proseSizeClass} text-[var(--text-primary)]`}
             >
               {article.sections.map((section, idx) => (
                 <React.Fragment key={idx}>
@@ -804,9 +906,51 @@ export function ArticleDetailClient({
                       />
                     </div>
                   )}
+
+                  {idx === 1 && related[0] && (
+                    <div className="not-prose my-6">
+                      <Link
+                        href={`/articles/${related[0].categorySlug}/${related[0].slug}`}
+                        className="group flex items-center gap-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/60 p-3.5 hover:border-[var(--brand-crimson)]/50 transition-colors"
+                      >
+                        <EditorialImage
+                          src={related[0].coverImage}
+                          alt={related[0].title}
+                          fallbackGradient={related[0].accentGradient}
+                          className="h-14 w-20 shrink-0 rounded-lg"
+                        />
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--brand-crimson)]">
+                            Read Also
+                          </span>
+                          <p className="mt-0.5 line-clamp-2 text-sm font-bold text-[var(--text-primary)] group-hover:text-[var(--brand-primary)]">
+                            {related[0].title}
+                          </p>
+                        </div>
+                      </Link>
+                    </div>
+                  )}
                 </React.Fragment>
               ))}
             </div>
+
+            {/* Clickable Story Topics / Tags */}
+            {article.tags.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-subtle)] pt-4">
+                <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  Topics:
+                </span>
+                {article.tags.map((tag) => (
+                  <Link
+                    key={tag}
+                    href={`/search?q=${encodeURIComponent(tag)}`}
+                    className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 text-xs font-semibold text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)] transition-colors"
+                  >
+                    #{tag}
+                  </Link>
+                ))}
+              </div>
+            )}
 
             {/* Engagement Action Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
@@ -933,65 +1077,160 @@ export function ArticleDetailClient({
             </section>
           </article>
 
-          {/* Right Share + Related Articles + Ad Rail */}
-          <aside className="space-y-6 lg:col-span-4">
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
-              <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                Share this story
-              </h3>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" onClick={handleShare}>
-                  {copied ? "Link Copied" : "Copy Canonical URL"}
-                </Button>
-                <a
-                  href={`https://x.com/intent/tweet?text=${encodeURIComponent(article.title)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <Button variant="outline" size="sm">
-                    Share on X
+          {/* Right Share + Related News + Ad + Trending Rail */}
+          {!focusMode && (
+            <aside className="space-y-6 lg:col-span-4 lg:sticky lg:top-44 lg:self-start">
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+                  Share this story
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" onClick={handleShare}>
+                    {copied ? "Link Copied" : "Copy Link"}
                   </Button>
-                </a>
-              </div>
-            </div>
-
-            <AdSlot
-              slot="ARTICLE_SIDEBAR"
-              title="TrendingLines Pro Digest — Curated Policy & Markets Briefs"
-              advertiser="Sponsored Partner"
-            />
-
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
-              <h3 className="text-base font-bold text-[var(--text-primary)]">
-                Related Articles
-              </h3>
-              <div className="space-y-3">
-                {related.map((item) => (
-                  <Link
-                    key={item.id}
-                    href={`/articles/${item.categorySlug}/${item.slug}`}
-                    className="group flex items-start gap-3 rounded-lg p-1.5 hover:bg-[var(--bg-surface-muted)] transition-colors"
+                  <a
+                    href={`https://x.com/intent/tweet?text=${encodeURIComponent(article.title)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
                   >
-                    <EditorialImage
-                      src={item.coverImage}
-                      alt={item.title}
-                      fallbackGradient={item.accentGradient}
-                      className="h-16 w-20 shrink-0 rounded-lg"
-                      imgClassName="transition-transform duration-500 group-hover:scale-105"
-                    />
-                    <div className="min-w-0">
-                      <span className="text-[10px] font-bold tracking-wider text-[var(--brand-crimson)] uppercase">
-                        {item.categoryName}
-                      </span>
-                      <p className="line-clamp-2 text-xs font-semibold leading-snug text-[var(--text-primary)] group-hover:text-[var(--brand-primary)]">
-                        {item.title}
-                      </p>
-                    </div>
-                  </Link>
-                ))}
+                    <Button variant="outline" size="sm">
+                      Share on X
+                    </Button>
+                  </a>
+                  <a
+                    href={`https://wa.me/?text=${encodeURIComponent(
+                      `${article.title}${shareUrl ? ` ${shareUrl}` : ""}`,
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <Button variant="outline" size="sm">
+                      WhatsApp
+                    </Button>
+                  </a>
+                </div>
               </div>
-            </div>
-          </aside>
+
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
+                <div className="border-b-2 border-[var(--brand-primary)] pb-2">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+                    Related News
+                  </h3>
+                </div>
+                <div className="divide-y divide-[var(--border-subtle)]">
+                  {related.map((item) => (
+                    <Link
+                      key={item.id}
+                      href={`/articles/${item.categorySlug}/${item.slug}`}
+                      className="group flex items-start gap-3 py-3 first:pt-2 last:pb-0 transition-colors"
+                    >
+                      <EditorialImage
+                        src={item.coverImage}
+                        alt={item.title}
+                        fallbackGradient={item.accentGradient}
+                        className="h-16 w-20 shrink-0 rounded-lg"
+                        imgClassName="transition-transform duration-500 group-hover:scale-105"
+                      />
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-bold tracking-wider text-[var(--brand-crimson)] uppercase">
+                          {item.categoryName}
+                        </span>
+                        <p className="mt-0.5 line-clamp-2 text-xs font-bold leading-snug text-[var(--text-primary)] group-hover:text-[var(--brand-primary)]">
+                          {item.title}
+                        </p>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+
+              <AdSlot
+                slot="ARTICLE_SIDEBAR"
+                title="TrendingLines Pro Digest — Curated Policy & Markets Briefs"
+                advertiser="Sponsored Partner"
+              />
+
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
+                <div className="flex items-center justify-between border-b-2 border-[var(--brand-crimson)] pb-2">
+                  <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+                    <TrendingUp
+                      className="h-3.5 w-3.5 text-[var(--brand-crimson)]"
+                      aria-hidden="true"
+                    />
+                    Trending Now
+                  </h3>
+                </div>
+                <ol className="divide-y divide-[var(--border-subtle)]">
+                  {trending.slice(0, 5).map((item, idx) => (
+                    <li
+                      key={`art-trnd-${item.id}`}
+                      className="py-2.5 first:pt-1.5 last:pb-0"
+                    >
+                      <Link
+                        href={`/articles/${item.categorySlug}/${item.slug}`}
+                        className="group flex items-start gap-2.5"
+                      >
+                        <span className="font-mono text-base font-extrabold leading-none text-[var(--brand-crimson)]/80 pt-0.5 w-4 shrink-0">
+                          {idx + 1}
+                        </span>
+                        <span className="line-clamp-2 text-xs font-semibold leading-snug text-[var(--text-primary)] group-hover:text-[var(--brand-primary)]">
+                          {item.title}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </aside>
+          )}
+        </div>
+      </div>
+
+      {/* Sticky Mobile Action Bar */}
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/95 backdrop-blur-md px-4 py-2.5 shadow-lg lg:hidden">
+        <div className="mx-auto flex max-w-md items-center justify-around text-xs font-semibold text-[var(--text-secondary)]">
+          <button
+            type="button"
+            onClick={() => void handleToggleLike()}
+            className={`inline-flex items-center gap-1.5 ${
+              liked ? "text-[var(--brand-crimson)]" : ""
+            }`}
+          >
+            <Heart
+              className={`h-4 w-4 ${liked ? "fill-current" : ""}`}
+              aria-hidden="true"
+            />
+            {Math.max(0, article.likes + likeDelta)}
+          </button>
+          <a href="#comments" className="inline-flex items-center gap-1.5">
+            <MessageCircle className="h-4 w-4" aria-hidden="true" />
+            {comments.length}
+          </a>
+          <button
+            type="button"
+            onClick={() => void handleToggleBookmark()}
+            className={`inline-flex items-center gap-1.5 ${
+              bookmarked ? "text-[var(--brand-primary)]" : ""
+            }`}
+          >
+            <Bookmark
+              className={`h-4 w-4 ${bookmarked ? "fill-current" : ""}`}
+              aria-hidden="true"
+            />
+            {bookmarked ? "Saved" : "Save"}
+          </button>
+          <button
+            type="button"
+            onClick={handleShare}
+            className="inline-flex items-center gap-1.5"
+          >
+            {copied ? (
+              <Check className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+            ) : (
+              <Share2 className="h-4 w-4" aria-hidden="true" />
+            )}
+            {copied ? "Copied" : "Share"}
+          </button>
         </div>
       </div>
     </>

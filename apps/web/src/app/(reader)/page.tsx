@@ -13,6 +13,7 @@ import {
   Flame,
   Plus,
   Sparkles,
+  TrendingUp,
 } from "lucide-react";
 import { EditorialImage } from "@/components/reader/EditorialImage";
 import { AdSlot } from "@/components/shared/AdSlot";
@@ -21,12 +22,20 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { apiClient } from "@/lib/api-client";
 import { mapPublicArticleToFixture } from "@/lib/article-adapter";
-import { ARTICLES, CATEGORIES, CREATORS } from "@/lib/mock-data";
+import {
+  ARTICLES,
+  CATEGORIES,
+  CREATORS,
+  type ArticleFixture,
+} from "@/lib/mock-data";
 import { cn } from "@/lib/utils";
 
 export default function ReaderHomePage() {
   const { isAuthenticated } = useAuth();
-  const [articles, setArticles] = React.useState(ARTICLES);
+  const [articles, setArticles] = React.useState<ArticleFixture[]>(ARTICLES);
+  const [trendingArticles, setTrendingArticles] = React.useState<
+    ArticleFixture[]
+  >(() => [...ARTICLES].sort((a, b) => b.views - a.views).slice(0, 5));
   const [categories, setCategories] = React.useState(CATEGORIES);
   const [activeCategory, setActiveCategory] = React.useState<string>("all");
   const [followedCreators, setFollowedCreators] = React.useState<string[]>([
@@ -54,10 +63,19 @@ export default function ReaderHomePage() {
   React.useEffect(() => {
     let active = true;
     apiClient.articles
-      .recommended(12)
+      .recommended(16)
       .then((items) => {
         if (active && items.length >= 4) {
           setArticles(items.map(mapPublicArticleToFixture));
+        }
+      })
+      .catch(() => undefined);
+
+    apiClient.articles
+      .trending(5)
+      .then((items) => {
+        if (active && items.length > 0) {
+          setTrendingArticles(items.map(mapPublicArticleToFixture));
         }
       })
       .catch(() => undefined);
@@ -126,9 +144,10 @@ export default function ReaderHomePage() {
   }, [articles, updateCarouselBounds]);
 
   const heroLead = articles[0]!;
-  const heroRail = articles.slice(1, 5);
-  const promoSecond = articles[1] ?? ARTICLES[1]!;
-  const promoThird = articles[2] ?? ARTICLES[2]!;
+  const subLeads = articles.slice(1, 3);
+  const latestWire = articles.slice(1, 7);
+  const promoSecond = articles[3] ?? articles[1] ?? ARTICLES[1]!;
+  const promoThird = articles[4] ?? articles[2] ?? ARTICLES[2]!;
   const filteredFeatured =
     activeCategory === "all"
       ? articles.slice(0, 4)
@@ -176,114 +195,219 @@ export default function ReaderHomePage() {
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-12 px-4 py-8 sm:px-6">
-      {/* 1. Asymmetric 3-Column Hero */}
-      <section aria-label="Breaking and top stories" className="grid gap-6 lg:grid-cols-12">
-        {/* Left Editorial Intro */}
-        <div className="flex flex-col justify-center space-y-5 lg:col-span-4">
-          <div className="space-y-3">
-            <Badge tone="crimson">Live Editorial Desk</Badge>
-            <h1 className="font-serif text-4xl font-semibold tracking-tight leading-[1.08] text-[var(--text-primary)] sm:text-5xl">
-              Breaking News &amp; Timely Updates
-            </h1>
-            <div className="h-0.5 w-16 bg-[var(--brand-crimson)]" />
-          </div>
-          <p className="text-base leading-relaxed text-[var(--text-secondary)]">
-            Stay informed with verified reporting, deep technical explainers, and creator-led analysis tailored to your interests.
-          </p>
-          <div className="flex flex-wrap gap-3">
-            <Link href={`/articles/${heroLead.categorySlug}/${heroLead.slug}`}>
-              <Button variant="crimson" size="lg" iconRight={<ArrowRight />}>
-                Read Latest News
-              </Button>
-            </Link>
-            <Link href="/account">
-              <Button variant="outline" size="lg" iconLeft={<Sparkles />}>
-                Personalize Feed
-              </Button>
-            </Link>
-          </div>
-          <p className="text-xs font-medium text-[var(--text-muted)]">
-            {articles.length} verified dispatches · Updated continuously across{" "}
-            {categories.length} sections
-          </p>
-        </div>
-
-        {/* Center Top Story Overlay Card */}
-        <Link
-          href={`/articles/${heroLead.categorySlug}/${heroLead.slug}`}
-          className="group relative flex min-h-[380px] flex-col justify-end overflow-hidden rounded-2xl shadow-lg lg:col-span-5"
-        >
-          <EditorialImage
-            src={heroLead.coverImage}
-            alt={heroLead.title}
-            fallbackGradient={heroLead.accentGradient}
-            priority
-            className="absolute inset-0 h-full w-full"
-            imgClassName="transition-transform duration-700 ease-out group-hover:scale-105"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/15" />
-          <div className="relative p-6 text-white space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-block rounded bg-[var(--brand-crimson)] px-2.5 py-1 text-[11px] font-bold tracking-wider uppercase">
-                Top Story
-              </span>
-              {heroLead.gallery && heroLead.gallery.length > 1 && (
-                <span className="inline-flex items-center gap-1 rounded bg-black/55 px-2.5 py-1 text-[11px] font-medium text-white/95 backdrop-blur-xs">
-                  <Camera className="h-3 w-3" aria-hidden="true" />
-                  {heroLead.gallery.length} Photos
-                </span>
-              )}
-            </div>
-            <h2 className="font-serif text-2xl font-semibold leading-snug group-hover:underline sm:text-3xl">
-              {heroLead.title}
+    <div className="mx-auto max-w-7xl space-y-10 px-4 py-6 sm:px-6">
+      {/* 1. Broadcast 3-Column Front Page Grid (NDTV + FT Layout) */}
+      <section
+        aria-label="Top stories and breaking wire"
+        className="grid gap-6 lg:grid-cols-12"
+      >
+        {/* Left Column: Latest News Wire */}
+        <div className="order-2 lg:order-1 lg:col-span-3 flex flex-col rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-xs">
+          <div className="flex items-center justify-between border-b-2 border-[var(--brand-crimson)] pb-2.5">
+            <h2 className="flex items-center gap-2 text-xs font-extrabold tracking-wider text-[var(--text-primary)] uppercase">
+              <span className="h-2 w-2 rounded-full bg-[var(--brand-crimson)]" />
+              Latest News
             </h2>
-            <p className="line-clamp-2 text-sm text-slate-200">
-              {heroLead.subtitle}
+            <Link
+              href="/search"
+              className="text-[11px] font-semibold text-[var(--brand-primary)] hover:underline"
+            >
+              All Wire &rarr;
+            </Link>
+          </div>
+
+          <ul className="divide-y divide-[var(--border-subtle)] flex-1">
+            {latestWire.map((item) => {
+              const isSaved = savedIds.includes(item.id);
+              return (
+                <li key={`wire-${item.id}`} className="py-3 first:pt-3 last:pb-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <Link
+                      href={`/articles/${item.categorySlug}/${item.slug}`}
+                      className="group min-w-0 flex-1 space-y-1"
+                    >
+                      <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider">
+                        <span className="text-[var(--brand-crimson)]">
+                          {item.categoryName}
+                        </span>
+                        <span className="text-[var(--text-muted)]">·</span>
+                        <span className="text-[var(--text-muted)]">
+                          {item.readTimeMinutes}m
+                        </span>
+                      </div>
+                      <h3 className="line-clamp-2 text-[13.5px] font-bold leading-snug text-[var(--text-primary)] group-hover:text-[var(--brand-primary)] transition-colors">
+                        {item.title}
+                      </h3>
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => void toggleBookmark(item.id)}
+                      aria-pressed={isSaved}
+                      aria-label={isSaved ? "Remove bookmark" : "Save story"}
+                      className={cn(
+                        "mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors",
+                        isSaved
+                          ? "bg-[var(--brand-primary)]/12 text-[var(--brand-primary)]"
+                          : "text-[var(--text-muted)] hover:bg-[var(--bg-surface-muted)]",
+                      )}
+                    >
+                      <Bookmark
+                        className={cn("h-3.5 w-3.5", isSaved && "fill-current")}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+
+        {/* Center Column: Primary Feature Story + Two Secondary Dispatch Cards */}
+        <div className="order-1 lg:order-2 lg:col-span-6 space-y-4">
+          <Link
+            href={`/articles/${heroLead.categorySlug}/${heroLead.slug}`}
+            className="group relative flex min-h-[340px] sm:min-h-[390px] flex-col justify-end overflow-hidden rounded-2xl border border-[var(--border-subtle)] shadow-md"
+          >
+            <EditorialImage
+              src={heroLead.coverImage}
+              alt={heroLead.title}
+              fallbackGradient={heroLead.accentGradient}
+              priority
+              className="absolute inset-0 h-full w-full"
+              imgClassName="transition-transform duration-700 ease-out group-hover:scale-[1.03]"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/48 to-black/15" />
+            <div className="relative p-5 sm:p-7 text-white space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded bg-[var(--brand-crimson)] px-2.5 py-0.5 text-[11px] font-extrabold tracking-wider uppercase">
+                  <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+                  Top Story · {heroLead.categoryName}
+                </span>
+                {heroLead.gallery && heroLead.gallery.length > 1 && (
+                  <span className="inline-flex items-center gap-1 rounded bg-black/60 px-2.5 py-0.5 text-[11px] font-medium text-white/95 backdrop-blur-xs">
+                    <Camera className="h-3 w-3" aria-hidden="true" />
+                    {heroLead.gallery.length} Photos
+                  </span>
+                )}
+              </div>
+              <h1 className="font-serif text-2xl sm:text-3xl lg:text-[2.05rem] font-bold leading-[1.15] tracking-tight group-hover:underline">
+                {heroLead.title}
+              </h1>
+              <p className="line-clamp-2 text-sm leading-relaxed text-slate-200">
+                {heroLead.subtitle}
+              </p>
+              <div className="flex flex-wrap items-center gap-2.5 pt-1 text-xs text-slate-300">
+                <span className="font-semibold text-white">
+                  {heroLead.authorName}
+                </span>
+                <span>•</span>
+                <span>{heroLead.publishedAt}</span>
+                <span>•</span>
+                <span>{heroLead.readTimeMinutes} min read</span>
+              </div>
+            </div>
+          </Link>
+
+          {/* Dual Sub-Lead Visual Cards directly beneath Top Story */}
+          <div className="grid gap-4 sm:grid-cols-2">
+            {subLeads.map((sub) => (
+              <Link
+                key={`sub-${sub.id}`}
+                href={`/articles/${sub.categorySlug}/${sub.slug}`}
+                className="group tl-card-elevate flex gap-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 shadow-xs hover:border-[var(--brand-primary)]/40 hover:shadow-md"
+              >
+                <EditorialImage
+                  src={sub.coverImage}
+                  alt={sub.title}
+                  fallbackGradient={sub.accentGradient}
+                  className="h-20 w-24 shrink-0 rounded-lg"
+                  imgClassName="transition-transform duration-500 group-hover:scale-105"
+                />
+                <div className="min-w-0 flex-1 flex flex-col justify-between">
+                  <div>
+                    <span className="text-[10px] font-extrabold tracking-wider text-[var(--brand-crimson)] uppercase">
+                      {sub.categoryName}
+                    </span>
+                    <h3 className="mt-0.5 line-clamp-2 text-sm font-bold leading-snug text-[var(--text-primary)] group-hover:text-[var(--brand-primary)]">
+                      {sub.title}
+                    </h3>
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
+                    {sub.authorName} · {sub.readTimeMinutes}m
+                  </p>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+
+        {/* Right Column: Ranked Trending Now (01-05) + Personalize CTA */}
+        <aside className="order-3 lg:col-span-3 flex flex-col gap-4">
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-xs flex-1">
+            <div className="flex items-center justify-between border-b-2 border-[var(--brand-primary)] pb-2.5">
+              <h2 className="flex items-center gap-1.5 text-xs font-extrabold tracking-wider text-[var(--text-primary)] uppercase">
+                <TrendingUp
+                  className="h-3.5 w-3.5 text-[var(--brand-crimson)]"
+                  aria-hidden="true"
+                />
+                Trending Now
+              </h2>
+              <Badge tone="crimson">Most Read</Badge>
+            </div>
+
+            <ol className="divide-y divide-[var(--border-subtle)]">
+              {trendingArticles.slice(0, 5).map((item, idx) => (
+                <li
+                  key={`trnd-${item.id}`}
+                  className="py-3 first:pt-3 last:pb-1"
+                >
+                  <Link
+                    href={`/articles/${item.categorySlug}/${item.slug}`}
+                    className="group flex items-start gap-3"
+                  >
+                    <span className="font-mono text-lg font-extrabold leading-none text-[var(--brand-crimson)]/80 pt-0.5 w-5 shrink-0">
+                      {idx + 1}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="line-clamp-2 text-[13px] font-bold leading-snug text-[var(--text-primary)] group-hover:text-[var(--brand-primary)]">
+                        {item.title}
+                      </h3>
+                      <div className="mt-1 flex items-center gap-2 text-[10.5px] text-[var(--text-muted)]">
+                        <span className="font-semibold text-[var(--text-secondary)]">
+                          {item.categoryName}
+                        </span>
+                        <span>·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Eye className="h-3 w-3" aria-hidden="true" />
+                          {item.views.toLocaleString()}
+                        </span>
+                      </div>
+                    </div>
+                  </Link>
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-gradient-to-br from-[#0b192c] via-[#132e57] to-[#175a67] p-4 text-white shadow-sm">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-white/75">
+              Reader Briefing
             </p>
-            <div className="flex items-center gap-3 pt-1 text-xs text-slate-300">
-              <span className="font-medium text-white">{heroLead.authorName}</span>
-              <span>•</span>
-              <span>{heroLead.publishedAt}</span>
+            <p className="mt-1 font-serif text-base font-semibold leading-snug">
+              Tailor your daily feed &amp; instant topic alerts.
+            </p>
+            <div className="mt-3 flex items-center gap-2">
+              <Link
+                href={isAuthenticated ? "/account" : "/login"}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-crimson)] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90 transition-opacity"
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                {isAuthenticated ? "Personalize Feed" : "Sign In / Join"}
+              </Link>
             </div>
           </div>
-        </Link>
-
-        {/* Right Stack of 4 Compact Stories */}
-        <div className="grid gap-3 sm:grid-cols-2 lg:col-span-3 lg:grid-cols-1">
-          {heroRail.map((item) => (
-            <Link
-              key={item.id}
-              href={`/articles/${item.categorySlug}/${item.slug}`}
-              className="group flex items-start gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-xs transition-all hover:border-[var(--brand-primary)]/40 hover:shadow-md"
-            >
-              <EditorialImage
-                src={item.coverImage}
-                alt={item.title}
-                fallbackGradient={item.accentGradient}
-                className="h-16 w-20 sm:h-[72px] sm:w-24 shrink-0 rounded-lg"
-                imgClassName="transition-transform duration-500 group-hover:scale-105"
-              >
-                <div className="absolute inset-0 bg-gradient-to-t from-black/55 to-transparent" />
-                <span className="relative z-10 m-1.5 inline-block rounded bg-black/50 px-1.5 py-0.5 text-[9px] font-bold text-white uppercase tracking-wider backdrop-blur-xs">
-                  {item.categoryName}
-                </span>
-              </EditorialImage>
-              <div className="min-w-0 flex-1">
-                <span className="text-[10px] font-bold tracking-wider text-[var(--brand-crimson)] uppercase">
-                  {item.categoryName}
-                </span>
-                <h3 className="mt-0.5 line-clamp-2 text-sm font-semibold leading-snug text-[var(--text-primary)] group-hover:text-[var(--brand-primary)]">
-                  {item.title}
-                </h3>
-                <p className="mt-1 flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
-                  <Clock className="h-3 w-3" aria-hidden="true" />
-                  {item.readTimeMinutes} min read
-                </p>
-              </div>
-            </Link>
-          ))}
-        </div>
+        </aside>
       </section>
 
       {/* 2. Clearly Labeled Top Leaderboard Ad Slot */}
@@ -293,31 +417,33 @@ export default function ReaderHomePage() {
         advertiser="CloudScale Systems"
       />
 
-      {/* 3. Quick Category Filter Bar + 4-Column Featured Grid */}
-      <section aria-label="Featured articles" className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-[var(--bg-brand-navy)] px-4 py-3 text-white">
+      {/* 3. Sectioned Quick Category Filter Bar + 4-Column News Grid */}
+      <section aria-label="Section news desk" className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2.5 shadow-xs">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => setActiveCategory("all")}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+              className={cn(
+                "rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
                 activeCategory === "all"
                   ? "bg-[var(--brand-crimson)] text-white"
-                  : "text-slate-300 hover:bg-white/10"
-              }`}
+                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]",
+              )}
             >
               All Sections
             </button>
-            {categories.slice(0, 6).map((cat) => (
+            {categories.slice(0, 7).map((cat) => (
               <button
                 key={cat.id}
                 type="button"
                 onClick={() => setActiveCategory(cat.slug)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                className={cn(
+                  "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
                   activeCategory === cat.slug
                     ? "bg-[var(--brand-crimson)] text-white"
-                    : "text-slate-300 hover:bg-white/10"
-                }`}
+                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]",
+                )}
               >
                 {cat.name}
               </button>
@@ -329,79 +455,103 @@ export default function ReaderHomePage() {
                 ? "/search"
                 : `/categories/${activeCategory}`
             }
-            className="inline-flex items-center gap-1 text-xs font-semibold text-slate-200 hover:text-white"
+            className="inline-flex items-center gap-1 text-xs font-bold text-[var(--brand-primary)] hover:underline"
           >
-            {activeCategory === "all" ? "Explore All" : `Open ${activeCategory}`}
+            {activeCategory === "all" ? "Full Archive" : `More in ${activeCategory}`}
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Link>
         </div>
 
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {featuredList.map((article) => (
-            <Link
-              key={article.id}
-              href={`/articles/${article.categorySlug}/${article.slug}`}
-              className="group flex flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xs transition-all hover:-translate-y-0.5 hover:shadow-md"
-            >
-              <EditorialImage
-                src={article.coverImage}
-                alt={article.title}
-                fallbackGradient={article.accentGradient}
-                className="aspect-[16/10] w-full flex items-end justify-between p-3.5"
-                imgClassName="transition-transform duration-500 group-hover:scale-105"
+          {featuredList.map((article) => {
+            const isSaved = savedIds.includes(article.id);
+            return (
+              <div
+                key={article.id}
+                className="group tl-card-elevate flex flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xs hover:shadow-md"
               >
-                <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
-                <div className="relative z-10 flex w-full items-end justify-between gap-2">
-                  <span className="rounded bg-black/55 px-2 py-0.5 text-[10px] font-bold tracking-wider text-white uppercase backdrop-blur-xs">
-                    {article.categoryName}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    {article.gallery && article.gallery.length > 1 && (
-                      <span className="inline-flex items-center gap-1 rounded bg-black/55 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-xs">
-                        <Camera className="h-2.5 w-2.5" aria-hidden="true" />
-                        {article.gallery.length}
+                <Link href={`/articles/${article.categorySlug}/${article.slug}`}>
+                  <EditorialImage
+                    src={article.coverImage}
+                    alt={article.title}
+                    fallbackGradient={article.accentGradient}
+                    className="aspect-[16/10] w-full flex items-end justify-between p-3.5"
+                    imgClassName="transition-transform duration-500 group-hover:scale-105"
+                  >
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
+                    <div className="relative z-10 flex w-full items-end justify-between gap-2">
+                      <span className="rounded bg-[var(--brand-crimson)] px-2 py-0.5 text-[10px] font-extrabold tracking-wider text-white uppercase">
+                        {article.categoryName}
                       </span>
-                    )}
-                    <span className="inline-flex items-center gap-1 rounded bg-black/55 px-1.5 py-0.5 text-[10px] text-white/95 backdrop-blur-xs">
-                      <Eye className="h-3 w-3" aria-hidden="true" />
-                      {article.views.toLocaleString()}
+                      <div className="flex items-center gap-1.5">
+                        {article.gallery && article.gallery.length > 1 && (
+                          <span className="inline-flex items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white backdrop-blur-xs">
+                            <Camera className="h-2.5 w-2.5" aria-hidden="true" />
+                            {article.gallery.length}
+                          </span>
+                        )}
+                        <span className="inline-flex items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-white/95 backdrop-blur-xs">
+                          <Eye className="h-3 w-3" aria-hidden="true" />
+                          {article.views.toLocaleString()}
+                        </span>
+                      </div>
+                    </div>
+                  </EditorialImage>
+                </Link>
+                <div className="flex flex-1 flex-col p-4">
+                  <Link
+                    href={`/articles/${article.categorySlug}/${article.slug}`}
+                    className="block"
+                  >
+                    <h3 className="line-clamp-2 text-[15px] font-bold leading-snug text-[var(--text-primary)] group-hover:text-[var(--brand-primary)]">
+                      {article.title}
+                    </h3>
+                    <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                      {article.excerpt}
+                    </p>
+                  </Link>
+                  <div className="mt-auto pt-3 flex items-center justify-between border-t border-[var(--border-subtle)]/70 text-[11px] text-[var(--text-muted)]">
+                    <span className="truncate font-medium text-[var(--text-secondary)]">
+                      {article.authorName} · {article.readTimeMinutes}m
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => void toggleBookmark(article.id)}
+                      aria-pressed={isSaved}
+                      aria-label={isSaved ? "Remove bookmark" : "Bookmark story"}
+                      className={cn(
+                        "inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors",
+                        isSaved
+                          ? "bg-[var(--brand-primary)]/12 text-[var(--brand-primary)]"
+                          : "hover:bg-[var(--bg-surface-muted)]",
+                      )}
+                    >
+                      <Bookmark
+                        className={cn("h-3.5 w-3.5", isSaved && "fill-current")}
+                        aria-hidden="true"
+                      />
+                    </button>
                   </div>
                 </div>
-              </EditorialImage>
-              <div className="flex flex-1 flex-col p-4">
-                <h3 className="line-clamp-2 text-base font-bold leading-snug text-[var(--text-primary)] group-hover:text-[var(--brand-primary)]">
-                  {article.title}
-                </h3>
-                <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[var(--text-secondary)]">
-                  {article.excerpt}
-                </p>
-                <div className="mt-auto pt-4 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                  <span className="font-medium text-[var(--text-secondary)]">
-                    {article.authorName}
-                  </span>
-                  <span>{article.readTimeMinutes} min</span>
-                </div>
               </div>
-            </Link>
-          ))}
+            );
+          })}
         </div>
       </section>
 
-      {/* 4. Asymmetric Editorial Bento Grid + Explicit Partner Sponsored Slot */}
+      {/* 4. Asymmetric Editorial Spotlight Bento + Explicit Partner Slot */}
       <section aria-label="Editorial spotlight" className="space-y-5">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5">
           <h2 className="font-serif text-2xl font-semibold text-[var(--text-primary)]">
-            Editor&apos;s Dispatch
+            In-Depth &amp; Analysis
           </h2>
           <Badge tone="navy">Curated Mix</Badge>
         </div>
 
         <div className="grid gap-5 lg:grid-cols-12">
-          {/* Large Left Lead Feature */}
           <Link
             href={`/articles/${promoSecond.categorySlug}/${promoSecond.slug}`}
-            className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xs transition-shadow hover:shadow-md lg:col-span-5"
+            className="group tl-card-elevate flex flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xs hover:shadow-md lg:col-span-5"
           >
             <EditorialImage
               src={promoSecond.coverImage}
@@ -412,7 +562,7 @@ export default function ReaderHomePage() {
             >
               <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
               <div className="relative z-10 flex w-full items-center justify-between">
-                <span className="rounded bg-black/55 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-xs">
+                <span className="rounded bg-[var(--brand-crimson)] px-2.5 py-1 text-xs font-bold text-white uppercase">
                   {promoSecond.categoryName}
                 </span>
                 {promoSecond.gallery && promoSecond.gallery.length > 1 && (
@@ -436,9 +586,8 @@ export default function ReaderHomePage() {
             </div>
           </Link>
 
-          {/* Center Stacked Partner Card + Secondary Visual Feature */}
           <div className="flex flex-col gap-5 lg:col-span-4">
-            <div className="rounded-2xl border-2 border-amber-400/70 bg-[var(--bg-surface)] p-5 shadow-xs">
+            <div className="rounded-2xl border border-amber-400/60 bg-[var(--bg-surface)] p-5 shadow-xs">
               <div className="flex items-center justify-between">
                 <Badge tone="warning">Sponsored</Badge>
                 <span className="text-[11px] font-medium text-[var(--text-muted)]">
@@ -458,7 +607,7 @@ export default function ReaderHomePage() {
 
             <Link
               href={`/articles/${promoThird.categorySlug}/${promoThird.slug}`}
-              className="group flex flex-1 flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 hover:border-[var(--brand-primary)]/40 hover:shadow-md transition-all"
+              className="group tl-card-elevate flex flex-1 flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 hover:border-[var(--brand-primary)]/40 hover:shadow-md"
             >
               <EditorialImage
                 src={promoThird.coverImage}
@@ -483,13 +632,12 @@ export default function ReaderHomePage() {
             </Link>
           </div>
 
-          {/* Right 3 Compact Visual Cards */}
           <div className="flex flex-col gap-3 lg:col-span-3">
             {articles.slice(3, 6).map((item) => (
               <Link
                 key={item.id}
                 href={`/articles/${item.categorySlug}/${item.slug}`}
-                className="group flex flex-1 items-start gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 hover:border-[var(--brand-primary)]/40 hover:shadow-sm transition-all"
+                className="group tl-card-elevate flex flex-1 items-start gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 hover:border-[var(--brand-primary)]/40 hover:shadow-sm"
               >
                 <EditorialImage
                   src={item.coverImage}
@@ -515,15 +663,15 @@ export default function ReaderHomePage() {
         </div>
       </section>
 
-      {/* 5. Horizontal Editorial Collections Carousel (Gallery6 style) */}
+      {/* 5. Horizontal Deep-Dive Collections Carousel */}
       <section aria-label="Curated collections" className="space-y-5">
-        <div className="flex items-end justify-between gap-4">
+        <div className="flex items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-2.5">
           <div>
             <h2 className="font-serif text-2xl font-semibold text-[var(--text-primary)]">
               Deep-Dive Collections
             </h2>
             <p className="text-sm text-[var(--text-secondary)]">
-              Multi-part investigations and topic series from our newsroom editors.
+              Multi-part investigations and special reports from our newsroom editors.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -550,13 +698,13 @@ export default function ReaderHomePage() {
 
         <div
           ref={carouselRef}
-          className="flex gap-5 overflow-x-auto pb-2 snap-x snap-mandatory"
+          className="flex gap-5 overflow-x-auto pb-2 snap-x snap-mandatory hide-scrollbar"
         >
           {articles.map((item) => (
             <Link
               key={`col-${item.id}`}
               href={`/articles/${item.categorySlug}/${item.slug}`}
-              className="group flex min-w-[280px] max-w-[330px] shrink-0 snap-start flex-col justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 transition-shadow hover:shadow-md"
+              className="group tl-card-elevate flex min-w-[280px] max-w-[330px] shrink-0 snap-start flex-col justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 hover:shadow-md"
             >
               <div>
                 <EditorialImage
@@ -587,7 +735,7 @@ export default function ReaderHomePage() {
                 </p>
               </div>
               <span className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--brand-primary)]">
-                Read more
+                Read full report
                 <ArrowRight
                   className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-1"
                   aria-hidden="true"
@@ -598,19 +746,22 @@ export default function ReaderHomePage() {
         </div>
       </section>
 
-      {/* 6. Personalized Feed + Right Sidebar (HOME_SIDEBAR Ad + Popular Creators) */}
+      {/* 6. Personalized Wire + Sticky Right Sidebar */}
       <section className="grid gap-8 lg:grid-cols-12">
         <div className="space-y-4 lg:col-span-8">
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
             <h2 className="flex items-center gap-2 font-serif text-2xl font-semibold">
-              <Flame className="h-5 w-5 text-[var(--brand-crimson)]" aria-hidden="true" />
-              Latest &amp; Recommended For You
+              <Flame
+                className="h-5 w-5 text-[var(--brand-crimson)]"
+                aria-hidden="true"
+              />
+              Recommended For You
             </h2>
             <Link
               href="/account"
               className="text-xs font-semibold text-[var(--brand-primary)] hover:underline"
             >
-              Edit Interests
+              Edit Interests &rarr;
             </Link>
           </div>
 
@@ -667,7 +818,10 @@ export default function ReaderHomePage() {
                         : "border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]",
                     )}
                   >
-                    <Bookmark className="h-4 w-4" aria-hidden="true" />
+                    <Bookmark
+                      className={cn("h-4 w-4", isSaved && "fill-current")}
+                      aria-hidden="true"
+                    />
                   </button>
                 </div>
               );
@@ -675,7 +829,7 @@ export default function ReaderHomePage() {
           </div>
         </div>
 
-        <aside className="space-y-6 lg:col-span-4">
+        <aside className="space-y-6 lg:col-span-4 lg:sticky lg:top-44 lg:self-start">
           <AdSlot
             slot="HOME_SIDEBAR"
             title="FinEdge Treasury Analytics — Instant Settlement Telemetry"
@@ -688,7 +842,7 @@ export default function ReaderHomePage() {
                 Creators to Follow
               </h3>
               <p className="text-xs text-[var(--text-secondary)]">
-                Receive one deduplicated alert when a followed creator publishes.
+                Receive an instant alert when a followed editor publishes.
               </p>
             </div>
             <div className="space-y-3">
