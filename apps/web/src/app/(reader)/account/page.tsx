@@ -276,7 +276,7 @@ export default function ReaderAccountPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-10 sm:px-6">
       {/* Header Profile Card */}
-      <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:flex-row sm:items-center">
+      <div className="flex flex-col justify-between gap-4 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 sm:flex-row sm:items-center">
         <div className="flex items-center gap-4">
           <span className="inline-flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-[#132e57] to-[#175a67] text-lg font-bold text-white">
             {initials}
@@ -320,7 +320,7 @@ export default function ReaderAccountPage() {
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-2 rounded-md px-3.5 py-2 text-xs font-semibold transition-colors ${
                 active
                   ? "bg-[var(--brand-primary)] text-white"
                   : "bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]"
@@ -340,7 +340,7 @@ export default function ReaderAccountPage() {
 
       {/* Tab Content */}
       {tab === "interests" && (
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-5">
+        <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-5">
           <div>
             <h2 className="text-lg font-bold text-[var(--text-primary)]">
               Personalize Your Homepage Feed
@@ -357,7 +357,7 @@ export default function ReaderAccountPage() {
                   key={cat.id}
                   type="button"
                   onClick={() => void handleToggleInterest(cat.id, cat.slug)}
-                  className={`flex items-start justify-between gap-3 rounded-xl border p-4 text-left transition-all ${
+                  className={`flex items-start justify-between gap-3 rounded-md border p-4 text-left transition-all ${
                     selected
                       ? "border-[var(--brand-primary)] bg-[var(--brand-primary)]/5"
                       : "border-[var(--border-subtle)] hover:bg-[var(--bg-surface-muted)]"
@@ -389,7 +389,7 @@ export default function ReaderAccountPage() {
 
       {tab === "subscriptions" && (
         <section className="grid gap-6 lg:grid-cols-2">
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
+          <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
             <h2 className="text-lg font-bold text-[var(--text-primary)]">
               Category &amp; Creator Subscriptions
             </h2>
@@ -406,7 +406,7 @@ export default function ReaderAccountPage() {
                 return (
                   <div
                     key={cat.id}
-                    className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] px-4 py-3"
+                    className="flex items-center justify-between rounded-md border border-[var(--border-subtle)] px-4 py-3"
                   >
                     <span className="text-sm font-semibold">{cat.name}</span>
                     <Button
@@ -430,7 +430,7 @@ export default function ReaderAccountPage() {
                 return (
                   <div
                     key={cr.id}
-                    className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] px-4 py-3"
+                    className="flex items-center justify-between rounded-md border border-[var(--border-subtle)] px-4 py-3"
                   >
                     <div>
                       <p className="text-sm font-semibold">{cr.name}</p>
@@ -449,7 +449,7 @@ export default function ReaderAccountPage() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
+          <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
             <h2 className="text-lg font-bold text-[var(--text-primary)]">
               Email Delivery Preferences
             </h2>
@@ -468,7 +468,7 @@ export default function ReaderAccountPage() {
                   key={opt.id}
                   type="button"
                   onClick={() => void handleFrequencyChange(opt.id)}
-                  className={`w-full rounded-xl border p-4 text-left ${
+                  className={`w-full rounded-md border p-4 text-left ${
                     frequency === opt.id
                       ? "border-[var(--brand-primary)] bg-[var(--brand-primary)]/5"
                       : "border-[var(--border-subtle)]"
@@ -488,7 +488,7 @@ export default function ReaderAccountPage() {
       )}
 
       {tab === "bookmarks" && (
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
+        <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
           <h2 className="text-lg font-bold text-[var(--text-primary)]">
             Saved Articles
           </h2>
@@ -497,13 +497,13 @@ export default function ReaderAccountPage() {
               <Link
                 key={a.id}
                 href={`/articles/${a.categorySlug}/${a.slug}`}
-                className="group flex items-center gap-3.5 rounded-xl border border-[var(--border-subtle)] p-4 hover:border-[var(--brand-primary)]/40 transition-colors"
+                className="group flex items-center gap-3.5 rounded-md border border-[var(--border-subtle)] p-4 hover:border-[var(--brand-primary)]/40 transition-colors"
               >
                 <EditorialImage
                   src={a.coverImage}
                   alt={a.title}
                   fallbackGradient={a.accentGradient}
-                  className="h-16 w-24 shrink-0 rounded-lg"
+                  className="h-16 w-24 shrink-0 rounded-md"
                   imgClassName="transition-transform duration-500 group-hover:scale-105"
                 />
                 <div className="min-w-0 flex-1">
@@ -522,7 +522,7 @@ export default function ReaderAccountPage() {
       )}
 
       {tab === "notifications" && (
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
+        <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-bold text-[var(--text-primary)]">
@@ -545,14 +545,14 @@ export default function ReaderAccountPage() {
           </div>
 
           {!isAuthenticated ? (
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-5 text-xs text-[var(--text-secondary)] flex items-center justify-between gap-3">
+            <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] p-5 text-xs text-[var(--text-secondary)] flex items-center justify-between gap-3">
               <span>Sign in to view and manage your live notifications.</span>
               <Link href="/login">
                 <Button size="sm">Sign In</Button>
               </Link>
             </div>
           ) : liveNotifications.length === 0 ? (
-            <div className="rounded-xl border border-[var(--border-subtle)] p-8 text-center text-xs text-[var(--text-muted)]">
+            <div className="rounded-md border border-[var(--border-subtle)] p-8 text-center text-xs text-[var(--text-muted)]">
               You&apos;re all caught up — no notifications right now.
             </div>
           ) : (
@@ -562,7 +562,7 @@ export default function ReaderAccountPage() {
                 return (
                   <div
                     key={n.id}
-                    className={`flex flex-wrap items-start justify-between gap-3 rounded-xl border p-4 transition-colors ${
+                    className={`flex flex-wrap items-start justify-between gap-3 rounded-md border p-4 transition-colors ${
                       !n.readAt
                         ? "border-[var(--brand-primary)]/35 bg-[var(--brand-primary)]/5"
                         : "border-[var(--border-subtle)]"
@@ -622,7 +622,7 @@ export default function ReaderAccountPage() {
       )}
 
       {tab === "security" && (
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-5">
+        <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <UserRound className="h-5 w-5 text-[var(--brand-primary)]" aria-hidden="true" />
@@ -640,7 +640,7 @@ export default function ReaderAccountPage() {
             Sessions use short-lived access JWTs and rotating HttpOnly refresh tokens. You can revoke active devices or initiate DPDPA-compliant account anonymization here.
           </p>
 
-          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-xs font-semibold text-[var(--text-primary)]">
                 Google Sign-In
@@ -657,7 +657,7 @@ export default function ReaderAccountPage() {
           </div>
 
           {securityFeedback && (
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-4 py-3 text-xs font-medium text-[var(--text-primary)]">
+            <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-4 py-3 text-xs font-medium text-[var(--text-primary)]">
               {securityFeedback}
             </div>
           )}
@@ -687,7 +687,7 @@ export default function ReaderAccountPage() {
           </div>
 
           {confirmDeleteOpen && (
-            <div className="rounded-xl border border-red-300 bg-red-50/70 p-4 space-y-3 dark:border-red-900/60 dark:bg-red-950/30">
+            <div className="rounded-md border border-red-300 bg-red-50/70 p-4 space-y-3 dark:border-red-900/60 dark:bg-red-950/30">
               <p className="text-xs font-semibold text-red-900 dark:text-red-200">
                 DPDPA Account Anonymization — Type <code>DELETE</code> to permanently anonymize your profile and revoke all tokens.
               </p>
@@ -697,7 +697,7 @@ export default function ReaderAccountPage() {
                   value={deleteConfirmText}
                   onChange={(e) => setDeleteConfirmText(e.target.value)}
                   placeholder="Type DELETE"
-                  className="h-9 rounded-lg border border-red-300 bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-primary)]"
+                  className="h-9 rounded-md border border-red-300 bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-primary)]"
                 />
                 <Button
                   type="button"

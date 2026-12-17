@@ -288,7 +288,7 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] px-4 py-10 flex items-center justify-center">
-      <div className="w-full max-w-4xl overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl grid md:grid-cols-2">
+      <div className="w-full max-w-4xl overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xl grid md:grid-cols-2">
         {/* Branded Left Panel */}
         <div className="relative hidden md:flex flex-col justify-between bg-gradient-to-br from-[#0b192c] via-[#132e57] to-[#175a67] p-10 text-white overflow-hidden">
           <div className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full bg-white/10 blur-3xl" />
@@ -427,7 +427,7 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
           {errorMsg && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-lg border border-red-300 bg-red-50 px-3 py-2.5 text-xs text-red-800 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200"
+              className="flex items-start gap-2 rounded-md border border-red-300 bg-red-50 px-3 py-2.5 text-xs text-red-800 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-200"
             >
               <AlertCircle
                 className="mt-0.5 h-4 w-4 shrink-0"
@@ -440,7 +440,7 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
           {successMsg && (
             <div
               role="status"
-              className="flex items-start gap-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200"
+              className="flex items-start gap-2 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2.5 text-xs text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200"
             >
               <Mail
                 className="mt-0.5 h-4 w-4 shrink-0"
@@ -467,7 +467,7 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Rahul Sharma"
                   autoComplete="name"
-                  className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-base sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-2 focus:outline-[var(--brand-primary)]"
+                  className="h-10 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-base sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-2 focus:outline-[var(--brand-primary)]"
                 />
               </div>
             )}
@@ -495,7 +495,7 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
                           : "reader@example.com"
                     }
                     autoComplete="email"
-                    className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-base sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-2 focus:outline-[var(--brand-primary)]"
+                    className="h-10 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-base sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-2 focus:outline-[var(--brand-primary)]"
                   />
                 </div>
 
@@ -524,7 +524,7 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
                     autoComplete={
                       isRegister ? "new-password" : "current-password"
                     }
-                    className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-base sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-2 focus:outline-[var(--brand-primary)]"
+                    className="h-10 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-base sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-2 focus:outline-[var(--brand-primary)]"
                   />
                 </div>
               </>
@@ -549,7 +549,7 @@ export function SplitAuthCard({ portal, mode = "login" }: SplitAuthCardProps) {
                     value={mfaCode}
                     onChange={(e) => setMfaCode(e.target.value)}
                     placeholder="000000"
-                    className="h-11 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 font-mono text-base sm:text-sm tracking-[0.25em] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-2 focus:outline-[var(--brand-primary)]"
+                    className="h-11 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 font-mono text-base sm:text-sm tracking-[0.25em] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-2 focus:outline-[var(--brand-primary)]"
                   />
                 </div>
 

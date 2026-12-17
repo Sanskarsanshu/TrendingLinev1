@@ -142,7 +142,7 @@ export function CategoryPageClient() {
             <Link
               key={c.id}
               href={`/categories/${c.slug}`}
-              className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold transition-colors ${
+              className={`shrink-0 rounded-md px-3 py-1 text-[11px] font-semibold transition-colors ${
                 c.slug === slug
                   ? "bg-[var(--brand-crimson)] text-white"
                   : "border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -155,7 +155,7 @@ export function CategoryPageClient() {
       </div>
 
       {/* Category Header */}
-      <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[var(--border-subtle)] border-l-4 border-l-[var(--brand-crimson)] bg-[var(--bg-surface)] p-6 sm:flex-row sm:items-center sm:p-8 shadow-xs">
+      <div className="flex flex-col justify-between gap-4 rounded-md border border-[var(--border-subtle)] border-l-4 border-l-[var(--brand-crimson)] bg-[var(--bg-surface)] p-6 sm:flex-row sm:items-center sm:p-8 shadow-xs">
         <div className="space-y-2">
           <Badge tone="crimson">Section Desk</Badge>
           <h1 className="font-serif text-3xl font-bold text-[var(--text-primary)] sm:text-4xl">
@@ -186,7 +186,7 @@ export function CategoryPageClient() {
       {leadStory && (
         <Link
           href={`/articles/${leadStory.categorySlug}/${leadStory.slug}`}
-          className="group tl-card-elevate grid overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xs hover:shadow-md lg:grid-cols-12"
+          className="group tl-card-elevate grid overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xs hover:shadow-md lg:grid-cols-12"
         >
           <div className="lg:col-span-7">
             <EditorialImage
@@ -247,7 +247,7 @@ export function CategoryPageClient() {
             <Link
               key={article.id}
               href={`/articles/${article.categorySlug}/${article.slug}`}
-              className="group tl-card-elevate flex flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xs hover:shadow-md"
+              className="group tl-card-elevate flex flex-col overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xs hover:shadow-md"
             >
               <EditorialImage
                 src={article.coverImage}

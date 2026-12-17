@@ -432,7 +432,7 @@ export function ArticleDetailClient({
           onClick={() => setReportTarget(null)}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 shadow-2xl space-y-4"
+            className="w-full max-w-md rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
@@ -449,7 +449,7 @@ export function ArticleDetailClient({
                 type="button"
                 onClick={() => setReportTarget(null)}
                 aria-label="Close report dialog"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -472,7 +472,7 @@ export function ArticleDetailClient({
                       key={r}
                       type="button"
                       onClick={() => setReportReason(r)}
-                      className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                      className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
                         reportReason === r
                           ? "bg-[var(--brand-crimson)] text-white"
                           : "border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]"
@@ -497,12 +497,12 @@ export function ArticleDetailClient({
                   value={reportNotes}
                   onChange={(e) => setReportNotes(e.target.value)}
                   placeholder="Provide specific details to help our editorial moderation desk..."
-                  className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-xs text-[var(--text-primary)] focus:outline-2 focus:outline-[var(--brand-primary)]"
+                  className="w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-xs text-[var(--text-primary)] focus:outline-2 focus:outline-[var(--brand-primary)]"
                 />
               </div>
 
               {reportFeedback && (
-                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3 py-2 text-xs text-[var(--text-primary)]">
+                <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)] px-3 py-2 text-xs text-[var(--text-primary)]">
                   <p>{reportFeedback}</p>
                   {!isAuthenticated && (
                     <Link
@@ -581,7 +581,7 @@ export function ArticleDetailClient({
               type="button"
               onClick={() => setFocusMode((prev) => !prev)}
               aria-pressed={focusMode}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors ${
                 focusMode
                   ? "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white"
                   : "border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]"
@@ -767,7 +767,7 @@ export function ArticleDetailClient({
             </header>
 
             {/* Featured Hero Photograph */}
-            <figure className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm">
+            <figure className="overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm">
               <button
                 type="button"
                 onClick={() => openLightboxByUrl(article.coverImage)}
@@ -784,7 +784,7 @@ export function ArticleDetailClient({
                 >
                   <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
                   <div className="relative z-10 flex w-full items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-black/50 px-3 py-1.5 text-xs font-medium backdrop-blur-xs">
+                    <span className="inline-flex items-center gap-1.5 rounded-md bg-black/50 px-3 py-1.5 text-xs font-medium backdrop-blur-xs">
                       <Camera className="h-3.5 w-3.5" aria-hidden="true" />
                       {article.categoryName} Visual Desk
                     </span>
@@ -810,7 +810,7 @@ export function ArticleDetailClient({
 
             {/* NDTV-Style Story Highlights Card */}
             {keyHighlights.length > 0 && (
-              <div className="rounded-xl border border-[var(--border-subtle)] border-l-4 border-l-[var(--brand-crimson)] bg-[var(--bg-surface)] p-4 sm:p-5 shadow-xs">
+              <div className="rounded-md border border-[var(--border-subtle)] border-l-4 border-l-[var(--brand-crimson)] bg-[var(--bg-surface)] p-4 sm:p-5 shadow-xs">
                 <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[var(--brand-crimson)]">
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                   Key Highlights
@@ -852,7 +852,7 @@ export function ArticleDetailClient({
                     </blockquote>
                   )}
                   {section.image && (
-                    <figure className="not-prose my-7 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                    <figure className="not-prose my-7 overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                       <button
                         type="button"
                         onClick={() => openLightboxByUrl(section.image!.url)}
@@ -911,13 +911,13 @@ export function ArticleDetailClient({
                     <div className="not-prose my-6">
                       <Link
                         href={`/articles/${related[0].categorySlug}/${related[0].slug}`}
-                        className="group flex items-center gap-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/60 p-3.5 hover:border-[var(--brand-crimson)]/50 transition-colors"
+                        className="group flex items-center gap-3.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-muted)]/60 p-3.5 hover:border-[var(--brand-crimson)]/50 transition-colors"
                       >
                         <EditorialImage
                           src={related[0].coverImage}
                           alt={related[0].title}
                           fallbackGradient={related[0].accentGradient}
-                          className="h-14 w-20 shrink-0 rounded-lg"
+                          className="h-14 w-20 shrink-0 rounded-md"
                         />
                         <div className="min-w-0">
                           <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--brand-crimson)]">
@@ -944,7 +944,7 @@ export function ArticleDetailClient({
                   <Link
                     key={tag}
                     href={`/search?q=${encodeURIComponent(tag)}`}
-                    className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1 text-xs font-semibold text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)] transition-colors"
+                    className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)] transition-colors"
                   >
                     #{tag}
                   </Link>
@@ -953,7 +953,7 @@ export function ArticleDetailClient({
             )}
 
             {/* Engagement Action Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
               <div className="flex items-center gap-4 text-sm font-medium text-[var(--text-secondary)]">
                 <button
                   type="button"
@@ -1006,7 +1006,7 @@ export function ArticleDetailClient({
                   value={commentText}
                   onChange={(e) => setCommentText(e.target.value)}
                   placeholder="Write a thoughtful comment..."
-                  className="h-11 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-base sm:text-sm text-[var(--text-primary)] focus:outline-2 focus:outline-[var(--brand-primary)]"
+                  className="h-11 flex-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-base sm:text-sm text-[var(--text-primary)] focus:outline-2 focus:outline-[var(--brand-primary)]"
                 />
                 <Button type="submit" iconRight={<Send />}>
                   Post
@@ -1019,7 +1019,7 @@ export function ArticleDetailClient({
                   .map((cmt) => (
                     <div
                       key={cmt.id}
-                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3"
+                      className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
@@ -1047,7 +1047,7 @@ export function ArticleDetailClient({
                       {cmt.replies?.map((rep) => (
                         <div
                           key={rep.id}
-                          className="ml-4 rounded-lg border-l-2 border-[var(--brand-teal)] bg-[var(--bg-surface-muted)] p-3 space-y-1.5"
+                          className="ml-4 rounded-md border-l-2 border-[var(--brand-teal)] bg-[var(--bg-surface-muted)] p-3 space-y-1.5"
                         >
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-xs font-bold text-[var(--text-primary)]">
@@ -1080,7 +1080,7 @@ export function ArticleDetailClient({
           {/* Right Share + Related News + Ad + Trending Rail */}
           {!focusMode && (
             <aside className="space-y-6 lg:col-span-4 lg:sticky lg:top-44 lg:self-start">
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
+              <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
                   Share this story
                 </h3>
@@ -1111,7 +1111,7 @@ export function ArticleDetailClient({
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
+              <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
                 <div className="border-b-2 border-[var(--brand-primary)] pb-2">
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
                     Related News
@@ -1128,7 +1128,7 @@ export function ArticleDetailClient({
                         src={item.coverImage}
                         alt={item.title}
                         fallbackGradient={item.accentGradient}
-                        className="h-16 w-20 shrink-0 rounded-lg"
+                        className="h-16 w-20 shrink-0 rounded-md"
                         imgClassName="transition-transform duration-500 group-hover:scale-105"
                       />
                       <div className="min-w-0">
@@ -1150,7 +1150,7 @@ export function ArticleDetailClient({
                 advertiser="Sponsored Partner"
               />
 
-              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
+              <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
                 <div className="flex items-center justify-between border-b-2 border-[var(--brand-crimson)] pb-2">
                   <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
                     <TrendingUp

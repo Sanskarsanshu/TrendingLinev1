@@ -117,7 +117,7 @@ export function EditorialLightbox({
             animate={{ opacity: 1, scale: 1 }}
             exit={shouldReduceMotion ? { opacity: 1 } : { opacity: 0, scale: 0.985 }}
             transition={{ duration: shouldReduceMotion ? 0 : 0.22 }}
-            className="max-h-[72vh] w-auto max-w-full rounded-xl object-contain shadow-2xl"
+            className="max-h-[72vh] w-auto max-w-full rounded-md object-contain shadow-2xl"
           />
         </AnimatePresence>
 
@@ -158,7 +158,7 @@ export function EditorialLightbox({
                 onClick={() => onSelect(idx)}
                 aria-label={`View photo ${idx + 1}: ${item.caption}`}
                 className={cn(
-                  "relative h-14 w-20 shrink-0 overflow-hidden rounded-lg border-2 transition-all",
+                  "relative h-14 w-20 shrink-0 overflow-hidden rounded-md border-2 transition-all",
                   idx === activeIndex
                     ? "border-white ring-2 ring-white/40 opacity-100"
                     : "border-transparent opacity-55 hover:opacity-90",
@@ -221,12 +221,12 @@ export function ArticlePhotoGallery({
   return (
     <section
       aria-label="Multi-picture article photo gallery"
-      className="not-prose my-8 overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm"
+      className="not-prose my-8 overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm"
     >
       {/* Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-3.5">
         <div className="flex items-center gap-2.5">
-          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--bg-brand-navy)] text-white">
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-[var(--bg-brand-navy)] text-white">
             <Images className="h-4 w-4" aria-hidden="true" />
           </span>
           <div>
@@ -239,7 +239,7 @@ export function ArticlePhotoGallery({
           </div>
         </div>
 
-        <div className="inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-xs font-semibold">
+        <div className="inline-flex items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-xs font-semibold">
           <button
             type="button"
             onClick={() => setViewMode("essay")}
@@ -272,7 +272,7 @@ export function ArticlePhotoGallery({
       {viewMode === "essay" ? (
         <div className="p-4 sm:p-5 space-y-4">
           {/* Interactive Strip-Reveal Stage (ScrollGallery inspired) */}
-          <div className="group relative aspect-[16/10] w-full overflow-hidden rounded-xl bg-slate-900">
+          <div className="group relative aspect-[16/10] w-full overflow-hidden rounded-md bg-slate-900">
             <img
               key={`${stripKey}-${activePhoto.url}`}
               src={activePhoto.url}
@@ -376,7 +376,7 @@ export function ArticlePhotoGallery({
                     type="button"
                     onClick={() => selectPhoto(idx)}
                     className={cn(
-                      "group relative aspect-[16/10] overflow-hidden rounded-lg border-2 text-left transition-all",
+                      "group relative aspect-[16/10] overflow-hidden rounded-md border-2 text-left transition-all",
                       isActive
                         ? "border-[var(--brand-crimson)] ring-2 ring-[var(--brand-crimson)]/25"
                         : "border-transparent opacity-75 hover:opacity-100",
@@ -408,7 +408,7 @@ export function ArticlePhotoGallery({
                 onOpenLightbox ? onOpenLightbox(idx) : selectPhoto(idx)
               }
               className={cn(
-                "group relative overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-slate-900 text-left",
+                "group relative overflow-hidden rounded-md border border-[var(--border-subtle)] bg-slate-900 text-left",
                 idx === 0 && images.length % 2 === 1
                   ? "sm:col-span-2 aspect-[16/9]"
                   : "aspect-[16/10]",

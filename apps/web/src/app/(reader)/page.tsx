@@ -202,7 +202,7 @@ export default function ReaderHomePage() {
         className="grid gap-6 lg:grid-cols-12"
       >
         {/* Left Column: Latest News Wire */}
-        <div className="order-2 lg:order-1 lg:col-span-3 flex flex-col rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-xs">
+        <div className="order-2 lg:order-1 lg:col-span-3 flex flex-col rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-xs">
           <div className="flex items-center justify-between border-b-2 border-[var(--brand-crimson)] pb-2.5">
             <h2 className="flex items-center gap-2 text-xs font-extrabold tracking-wider text-[var(--text-primary)] uppercase">
               <span className="h-2 w-2 rounded-full bg-[var(--brand-crimson)]" />
@@ -267,7 +267,7 @@ export default function ReaderHomePage() {
         <div className="order-1 lg:order-2 lg:col-span-6 space-y-4">
           <Link
             href={`/articles/${heroLead.categorySlug}/${heroLead.slug}`}
-            className="group relative flex min-h-[340px] sm:min-h-[390px] flex-col justify-end overflow-hidden rounded-2xl border border-[var(--border-subtle)] shadow-md"
+            className="group relative flex min-h-[340px] sm:min-h-[390px] flex-col justify-end overflow-hidden rounded-md border border-[var(--border-subtle)] shadow-md"
           >
             <EditorialImage
               src={heroLead.coverImage}
@@ -315,13 +315,13 @@ export default function ReaderHomePage() {
               <Link
                 key={`sub-${sub.id}`}
                 href={`/articles/${sub.categorySlug}/${sub.slug}`}
-                className="group tl-card-elevate flex gap-3.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 shadow-xs hover:border-[var(--brand-primary)]/40 hover:shadow-md"
+                className="group tl-card-elevate flex gap-3.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 shadow-xs hover:border-[var(--brand-primary)]/40 hover:shadow-md"
               >
                 <EditorialImage
                   src={sub.coverImage}
                   alt={sub.title}
                   fallbackGradient={sub.accentGradient}
-                  className="h-20 w-24 shrink-0 rounded-lg"
+                  className="h-20 w-24 shrink-0 rounded-md"
                   imgClassName="transition-transform duration-500 group-hover:scale-105"
                 />
                 <div className="min-w-0 flex-1 flex flex-col justify-between">
@@ -344,7 +344,7 @@ export default function ReaderHomePage() {
 
         {/* Right Column: Ranked Trending Now (01-05) + Personalize CTA */}
         <aside className="order-3 lg:col-span-3 flex flex-col gap-4">
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-xs flex-1">
+          <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-xs flex-1">
             <div className="flex items-center justify-between border-b-2 border-[var(--brand-primary)] pb-2.5">
               <h2 className="flex items-center gap-1.5 text-xs font-extrabold tracking-wider text-[var(--text-primary)] uppercase">
                 <TrendingUp
@@ -390,7 +390,7 @@ export default function ReaderHomePage() {
             </ol>
           </div>
 
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-gradient-to-br from-[#0b192c] via-[#132e57] to-[#175a67] p-4 text-white shadow-sm">
+          <div className="rounded-md border border-[var(--border-subtle)] bg-gradient-to-br from-[#0b192c] via-[#132e57] to-[#175a67] p-4 text-white shadow-sm">
             <p className="text-[10px] font-bold uppercase tracking-wider text-white/75">
               Reader Briefing
             </p>
@@ -400,7 +400,7 @@ export default function ReaderHomePage() {
             <div className="mt-3 flex items-center gap-2">
               <Link
                 href={isAuthenticated ? "/account" : "/login"}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-crimson)] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90 transition-opacity"
+                className="inline-flex items-center gap-1.5 rounded-md bg-[var(--brand-crimson)] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90 transition-opacity"
               >
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                 {isAuthenticated ? "Personalize Feed" : "Sign In / Join"}
@@ -419,13 +419,13 @@ export default function ReaderHomePage() {
 
       {/* 3. Sectioned Quick Category Filter Bar + 4-Column News Grid */}
       <section aria-label="Section news desk" className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2.5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2.5 shadow-xs">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => setActiveCategory("all")}
               className={cn(
-                "rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
+                "rounded-md px-3 py-1.5 text-xs font-bold transition-colors",
                 activeCategory === "all"
                   ? "bg-[var(--brand-crimson)] text-white"
                   : "text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]",
@@ -439,7 +439,7 @@ export default function ReaderHomePage() {
                 type="button"
                 onClick={() => setActiveCategory(cat.slug)}
                 className={cn(
-                  "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                  "rounded-md px-3 py-1.5 text-xs font-semibold transition-colors",
                   activeCategory === cat.slug
                     ? "bg-[var(--brand-crimson)] text-white"
                     : "text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]",
@@ -468,7 +468,7 @@ export default function ReaderHomePage() {
             return (
               <div
                 key={article.id}
-                className="group tl-card-elevate flex flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xs hover:shadow-md"
+                className="group tl-card-elevate flex flex-col overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-xs hover:shadow-md"
               >
                 <Link href={`/articles/${article.categorySlug}/${article.slug}`}>
                   <EditorialImage
@@ -551,13 +551,13 @@ export default function ReaderHomePage() {
         <div className="grid gap-5 lg:grid-cols-12">
           <Link
             href={`/articles/${promoSecond.categorySlug}/${promoSecond.slug}`}
-            className="group tl-card-elevate flex flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xs hover:shadow-md lg:col-span-5"
+            className="group tl-card-elevate flex flex-col justify-between overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 shadow-xs hover:shadow-md lg:col-span-5"
           >
             <EditorialImage
               src={promoSecond.coverImage}
               alt={promoSecond.title}
               fallbackGradient={promoSecond.accentGradient}
-              className="aspect-[16/10] w-full rounded-xl p-4 flex items-end justify-between"
+              className="aspect-[16/10] w-full rounded-md p-4 flex items-end justify-between"
               imgClassName="transition-transform duration-500 group-hover:scale-105"
             >
               <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
@@ -587,14 +587,14 @@ export default function ReaderHomePage() {
           </Link>
 
           <div className="flex flex-col gap-5 lg:col-span-4">
-            <div className="rounded-2xl border border-amber-400/60 bg-[var(--bg-surface)] p-5 shadow-xs">
+            <div className="rounded-md border border-amber-400/60 bg-[var(--bg-surface)] p-5 shadow-xs">
               <div className="flex items-center justify-between">
                 <Badge tone="warning">Sponsored</Badge>
                 <span className="text-[11px] font-medium text-[var(--text-muted)]">
                   Paid Post from VoltGrid
                 </span>
               </div>
-              <div className="mt-3 rounded-xl bg-gradient-to-r from-[#175a67] to-[#0b192c] p-4 text-white">
+              <div className="mt-3 rounded-md bg-gradient-to-r from-[#175a67] to-[#0b192c] p-4 text-white">
                 <p className="text-xs font-medium text-white/80">Energy Brief</p>
                 <h3 className="mt-1 text-lg font-bold leading-snug">
                   2027 Grid-Scale Storage Benchmarks for Industrial Campuses
@@ -607,13 +607,13 @@ export default function ReaderHomePage() {
 
             <Link
               href={`/articles/${promoThird.categorySlug}/${promoThird.slug}`}
-              className="group tl-card-elevate flex flex-1 flex-col justify-between overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 hover:border-[var(--brand-primary)]/40 hover:shadow-md"
+              className="group tl-card-elevate flex flex-1 flex-col justify-between overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 hover:border-[var(--brand-primary)]/40 hover:shadow-md"
             >
               <EditorialImage
                 src={promoThird.coverImage}
                 alt={promoThird.title}
                 fallbackGradient={promoThird.accentGradient}
-                className="aspect-[21/9] w-full rounded-xl mb-3"
+                className="aspect-[21/9] w-full rounded-md mb-3"
                 imgClassName="transition-transform duration-500 group-hover:scale-105"
               >
                 <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
@@ -637,13 +637,13 @@ export default function ReaderHomePage() {
               <Link
                 key={item.id}
                 href={`/articles/${item.categorySlug}/${item.slug}`}
-                className="group tl-card-elevate flex flex-1 items-start gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 hover:border-[var(--brand-primary)]/40 hover:shadow-sm"
+                className="group tl-card-elevate flex flex-1 items-start gap-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 hover:border-[var(--brand-primary)]/40 hover:shadow-sm"
               >
                 <EditorialImage
                   src={item.coverImage}
                   alt={item.title}
                   fallbackGradient={item.accentGradient}
-                  className="h-16 w-16 shrink-0 rounded-lg"
+                  className="h-16 w-16 shrink-0 rounded-md"
                   imgClassName="transition-transform duration-500 group-hover:scale-105"
                 />
                 <div className="min-w-0 flex-1">
@@ -704,14 +704,14 @@ export default function ReaderHomePage() {
             <Link
               key={`col-${item.id}`}
               href={`/articles/${item.categorySlug}/${item.slug}`}
-              className="group tl-card-elevate flex min-w-[280px] max-w-[330px] shrink-0 snap-start flex-col justify-between rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 hover:shadow-md"
+              className="group tl-card-elevate flex min-w-[280px] max-w-[330px] shrink-0 snap-start flex-col justify-between rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 hover:shadow-md"
             >
               <div>
                 <EditorialImage
                   src={item.coverImage}
                   alt={item.title}
                   fallbackGradient={item.accentGradient}
-                  className="aspect-[3/2] w-full rounded-xl p-3.5 flex items-end justify-between"
+                  className="aspect-[3/2] w-full rounded-md p-3.5 flex items-end justify-between"
                   imgClassName="transition-transform duration-500 group-hover:scale-105"
                 >
                   <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
@@ -765,7 +765,7 @@ export default function ReaderHomePage() {
             </Link>
           </div>
 
-          <div className="divide-y divide-[var(--border-subtle)] rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+          <div className="divide-y divide-[var(--border-subtle)] rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
             {articles.map((article) => {
               const isSaved = savedIds.includes(article.id);
               return (
@@ -781,7 +781,7 @@ export default function ReaderHomePage() {
                       src={article.coverImage}
                       alt={article.title}
                       fallbackGradient={article.accentGradient}
-                      className="h-44 w-full rounded-xl sm:h-24 sm:w-36"
+                      className="h-44 w-full rounded-md sm:h-24 sm:w-36"
                       imgClassName="transition-transform duration-500 group-hover:scale-105"
                     />
                   </Link>
@@ -812,7 +812,7 @@ export default function ReaderHomePage() {
                         : `Bookmark ${article.title}`
                     }
                     className={cn(
-                      "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors self-end sm:self-center",
+                      "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border transition-colors self-end sm:self-center",
                       isSaved
                         ? "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white"
                         : "border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-muted)]",
@@ -836,7 +836,7 @@ export default function ReaderHomePage() {
             advertiser="FinEdge India"
           />
 
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
+          <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
             <div>
               <h3 className="text-base font-bold text-[var(--text-primary)]">
                 Creators to Follow
@@ -851,7 +851,7 @@ export default function ReaderHomePage() {
                 return (
                   <div
                     key={creator.id}
-                    className="flex items-start justify-between gap-3 rounded-xl border border-[var(--border-subtle)] p-3"
+                    className="flex items-start justify-between gap-3 rounded-md border border-[var(--border-subtle)] p-3"
                   >
                     <div className="flex items-start gap-3 min-w-0">
                       <span className="relative inline-flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[var(--brand-primary)] text-xs font-bold text-white ring-2 ring-[var(--border-subtle)]">

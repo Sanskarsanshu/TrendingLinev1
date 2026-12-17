@@ -222,7 +222,7 @@ export function ReaderHeader() {
               onClick={() => setMobileOpen((prev) => !prev)}
               aria-expanded={mobileOpen}
               aria-label="Toggle navigation drawer"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-200 hover:bg-white/10 lg:hidden"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-md text-slate-200 hover:bg-white/10 lg:hidden"
             >
               {mobileOpen ? (
                 <X className="h-5 w-5" aria-hidden="true" />
@@ -235,7 +235,7 @@ export function ReaderHeader() {
 
             <form
               onSubmit={submitQuickSearch}
-              className="hidden md:flex items-center rounded-full border border-white/15 bg-white/8 px-3 py-1.5 w-64 lg:w-72 focus-within:border-white/40 focus-within:bg-white/12 transition-colors"
+              className="hidden md:flex items-center rounded-md border border-white/15 bg-white/8 px-3 py-1.5 w-64 lg:w-72 focus-within:border-white/40 focus-within:bg-white/12 transition-colors"
             >
               <Search className="h-3.5 w-3.5 text-slate-300 shrink-0" aria-hidden="true" />
               <label htmlFor="header-quick-search" className="sr-only">
@@ -260,7 +260,7 @@ export function ReaderHeader() {
               type="button"
               onClick={() => setSearchOpen((prev) => !prev)}
               aria-label="Open search"
-              className="inline-flex md:hidden h-9 w-9 items-center justify-center rounded-lg text-slate-200 hover:bg-white/10 transition-colors"
+              className="inline-flex md:hidden h-9 w-9 items-center justify-center rounded-md text-slate-200 hover:bg-white/10 transition-colors"
             >
               <Search className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -274,7 +274,7 @@ export function ReaderHeader() {
                   onClick={() => setBellOpen((prev) => !prev)}
                   aria-label={`Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ""}`}
                   aria-expanded={bellOpen}
-                  className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 text-slate-200 hover:bg-white/10 transition-colors"
+                  className="relative inline-flex h-9 w-9 items-center justify-center rounded-md border border-white/15 text-slate-200 hover:bg-white/10 transition-colors"
                 >
                   <Bell className="h-4 w-4" aria-hidden="true" />
                   {unreadCount > 0 && (
@@ -288,7 +288,7 @@ export function ReaderHeader() {
                   <div
                     role="dialog"
                     aria-label="Reader notifications"
-                    className="absolute right-0 top-[calc(100%+10px)] z-50 w-[min(360px,calc(100vw-24px))] overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl"
+                    className="absolute right-0 top-[calc(100%+10px)] z-50 w-[min(360px,calc(100vw-24px))] overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl"
                   >
                     <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
                       <div className="flex items-center gap-2">
@@ -387,7 +387,7 @@ export function ReaderHeader() {
             <Link
               href="/account"
               aria-label="Reader account"
-              className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/15 px-3 text-xs font-semibold text-slate-100 hover:bg-white/10 transition-colors"
+              className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-md border border-white/15 px-3 text-xs font-semibold text-slate-100 hover:bg-white/10 transition-colors"
             >
               <UserRound className="h-3.5 w-3.5" aria-hidden="true" />
               {isAuthenticated && user ? user.name.split(" ")[0] : "Account"}
@@ -397,7 +397,7 @@ export function ReaderHeader() {
               <button
                 type="button"
                 onClick={() => void logout()}
-                className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-lg bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/20 transition-colors"
+                className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-md bg-white/10 px-3 text-xs font-semibold text-white hover:bg-white/20 transition-colors"
               >
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                 Sign Out
@@ -405,7 +405,7 @@ export function ReaderHeader() {
             ) : (
               <Link
                 href="/login"
-                className="hidden sm:inline-flex h-9 items-center rounded-lg bg-[var(--brand-crimson)] px-4 text-xs font-bold tracking-wide text-white shadow-sm hover:opacity-90 transition-opacity"
+                className="hidden sm:inline-flex h-9 items-center rounded-md bg-[var(--brand-crimson)] px-4 text-xs font-bold tracking-wide text-white shadow-sm hover:opacity-90 transition-opacity"
               >
                 Sign In
               </Link>
@@ -511,11 +511,11 @@ export function ReaderHeader() {
               value={searchDraft}
               onChange={(e) => setSearchDraft(e.target.value)}
               placeholder="Search breaking stories, topics, or journalists..."
-              className="h-10 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-sm text-[var(--text-primary)] focus:outline-2 focus:outline-[var(--brand-primary)]"
+              className="h-10 flex-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-sm text-[var(--text-primary)] focus:outline-2 focus:outline-[var(--brand-primary)]"
             />
             <button
               type="submit"
-              className="h-10 rounded-lg bg-[var(--brand-crimson)] px-4 text-xs font-bold text-white"
+              className="h-10 rounded-md bg-[var(--brand-crimson)] px-4 text-xs font-bold text-white"
             >
               Search
             </button>
@@ -530,7 +530,7 @@ export function ReaderHeader() {
             <Link
               href="/"
               onClick={() => setMobileOpen(false)}
-              className="rounded-lg border border-[var(--border-subtle)] px-3 py-2.5 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)]"
+              className="rounded-md border border-[var(--border-subtle)] px-3 py-2.5 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)]"
             >
               Top News
             </Link>
@@ -539,7 +539,7 @@ export function ReaderHeader() {
                 key={cat.id}
                 href={`/categories/${cat.slug}`}
                 onClick={() => setMobileOpen(false)}
-                className="rounded-lg border border-[var(--border-subtle)] px-3 py-2.5 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)]"
+                className="rounded-md border border-[var(--border-subtle)] px-3 py-2.5 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface-muted)]"
               >
                 {cat.name}
               </Link>
@@ -549,7 +549,7 @@ export function ReaderHeader() {
             <Link
               href="/account"
               onClick={() => setMobileOpen(false)}
-              className="inline-flex h-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-primary)]"
+              className="inline-flex h-10 items-center justify-center rounded-md border border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-primary)]"
             >
               {isAuthenticated && user
                 ? `${user.name.split(" ")[0]}'s Account`
@@ -562,7 +562,7 @@ export function ReaderHeader() {
                   setMobileOpen(false);
                   void logout();
                 }}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] text-sm font-semibold text-white"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-[var(--brand-primary)] text-sm font-semibold text-white"
               >
                 <LogOut className="h-4 w-4" aria-hidden="true" />
                 Sign Out
@@ -571,7 +571,7 @@ export function ReaderHeader() {
               <Link
                 href="/login"
                 onClick={() => setMobileOpen(false)}
-                className="inline-flex h-10 items-center justify-center rounded-lg bg-[var(--brand-crimson)] text-sm font-semibold text-white"
+                className="inline-flex h-10 items-center justify-center rounded-md bg-[var(--brand-crimson)] text-sm font-semibold text-white"
               >
                 Sign In with Google / Email
               </Link>

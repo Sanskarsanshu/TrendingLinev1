@@ -105,7 +105,7 @@ export default function SearchPage() {
         </p>
       </div>
 
-      <div className="space-y-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-xs">
+      <div className="space-y-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 shadow-xs">
         <div className="flex flex-col gap-3 sm:flex-row">
           <div className="relative flex-1">
             <Search
@@ -121,7 +121,7 @@ export default function SearchPage() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search headlines, trade deals, AI, climate..."
-              className="h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pl-10 pr-9 text-base sm:text-sm text-[var(--text-primary)] focus:outline-2 focus:outline-[var(--brand-primary)]"
+              className="h-11 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pl-10 pr-9 text-base sm:text-sm text-[var(--text-primary)] focus:outline-2 focus:outline-[var(--brand-primary)]"
             />
             {query && (
               <button
@@ -142,7 +142,7 @@ export default function SearchPage() {
             id="search-category"
             value={category}
             onChange={(e) => setCategory(e.target.value)}
-            className="h-11 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-sm font-medium text-[var(--text-primary)]"
+            className="h-11 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-sm font-medium text-[var(--text-primary)]"
           >
             <option value="all">All Sections</option>
             {categories.map((c) => (
@@ -162,7 +162,7 @@ export default function SearchPage() {
               key={topic}
               type="button"
               onClick={() => setQuery(topic)}
-              className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+              className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
                 query.toLowerCase() === topic.toLowerCase()
                   ? "bg-[var(--brand-crimson)] text-white"
                   : "border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
@@ -175,7 +175,7 @@ export default function SearchPage() {
       </div>
 
       {results.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-12 text-center">
+        <div className="rounded-md border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] p-12 text-center">
           <p className="text-base font-semibold text-[var(--text-primary)]">
             No matching articles found
           </p>
@@ -192,13 +192,13 @@ export default function SearchPage() {
             <Link
               key={item.id}
               href={`/articles/${item.categorySlug}/${item.slug}`}
-              className="group tl-card-elevate flex flex-col gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 hover:border-[var(--brand-primary)]/40 hover:shadow-md sm:flex-row sm:items-center sm:p-5"
+              className="group tl-card-elevate flex flex-col gap-4 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 hover:border-[var(--brand-primary)]/40 hover:shadow-md sm:flex-row sm:items-center sm:p-5"
             >
               <EditorialImage
                 src={item.coverImage}
                 alt={item.title}
                 fallbackGradient={item.accentGradient}
-                className="h-44 w-full shrink-0 rounded-xl sm:h-28 sm:w-44"
+                className="h-44 w-full shrink-0 rounded-md sm:h-28 sm:w-44"
                 imgClassName="transition-transform duration-500 group-hover:scale-105"
               />
               <div className="min-w-0 flex-1 space-y-1.5">
