@@ -14,7 +14,7 @@ import {
 } from "@nestjs/common";
 import {
   CurrentUser,
-  Public,
+  OptionalAuth,
   type AuthenticatedPrincipal,
 } from "../common/decorators/auth.decorators";
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe";
@@ -34,14 +34,15 @@ export class CommentsController {
     @Inject(CommentsService) private readonly commentsService: CommentsService,
   ) {}
 
-  @Public()
+  @OptionalAuth()
   @Get("articles/:id/comments")
   listArticleComments(
     @Param("id", ParseUUIDPipe) id: string,
     @Query("page") page?: string,
     @Query("limit") limit?: string,
+    @CurrentUser() user?: AuthenticatedPrincipal,
   ) {
-    return this.commentsService.listArticleComments(id, page, limit);
+    return this.commentsService.listArticleComments(id, page, limit, user?.id);
   }
 
   @Post("articles/:id/comments")

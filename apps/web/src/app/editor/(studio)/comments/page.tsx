@@ -123,13 +123,27 @@ export default function EditorCommentsPage() {
     toast(status === "HIDDEN" ? "Comment hidden" : "Comment approved");
   };
 
-  const submitReply = (e: React.FormEvent, cmtId: string) => {
+  const submitReply = async (e: React.FormEvent, cmtId: string) => {
     e.preventDefault();
-    if (!replyText.trim()) return;
-    toast("Editor response attached");
+    const content = replyText.trim();
+    if (!content) return;
+
+    if (isAuthenticated && !cmtId.startsWith("cmt-")) {
+      try {
+        await apiClient.editor.replyToComment(cmtId, content);
+      } catch (err) {
+        toast(
+          err instanceof ApiClientError
+            ? err.message
+            : "Could not send Editor reply right now.",
+        );
+        return;
+      }
+    }
+
+    toast("Editor reply posted & reader notified");
     setReplyOpenId(null);
     setReplyText("");
-    void cmtId;
   };
 
   const submitEscalation = async (e: React.FormEvent) => {

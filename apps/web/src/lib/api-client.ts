@@ -532,11 +532,13 @@ export const apiClient = {
           depth: number;
           createdAt: string;
           likeCount: number;
+          likedByMe?: boolean;
           author: {
             id: string;
             name: string;
             role: UserRole;
-            designation: string | null;
+            designation?: string | null;
+            profileImageUrl?: string | null;
           };
           replies: Array<{
             id: string;
@@ -544,12 +546,33 @@ export const apiClient = {
             depth: number;
             createdAt: string;
             likeCount: number;
-            author: { id: string; name: string; role: UserRole };
+            likedByMe?: boolean;
+            author: {
+              id: string;
+              name: string;
+              role: UserRole;
+              designation?: string | null;
+              profileImageUrl?: string | null;
+            };
+            replies?: Array<{
+              id: string;
+              content: string;
+              depth: number;
+              createdAt: string;
+              likeCount: number;
+              likedByMe?: boolean;
+              author: {
+                id: string;
+                name: string;
+                role: UserRole;
+                designation?: string | null;
+                profileImageUrl?: string | null;
+              };
+              replies?: Array<unknown>;
+            }>;
           }>;
         }>
-      >(`/articles/${articleId}/comments?page=${page}`, {
-        skipAuthRefresh: true,
-      }),
+      >(`/articles/${articleId}/comments?page=${page}`),
     create: async (articleId: string, content: string) => {
       const res = await rawFetch<unknown>(`/articles/${articleId}/comments`, {
         method: "POST",

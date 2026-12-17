@@ -9,8 +9,12 @@ import {
   BookOpen,
   Camera,
   Check,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Clock,
+  Copy,
+  CornerDownRight,
   Eye,
   Flag,
   Heart,
@@ -32,6 +36,7 @@ import {
 import { EditorialImage } from "@/components/reader/EditorialImage";
 import { AdSlot } from "@/components/shared/AdSlot";
 import { useAuth } from "@/components/shared/AuthProvider";
+import { triggerNotificationsSync } from "@/components/shared/useNotifications";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
@@ -51,6 +56,58 @@ import {
 
 export interface ArticleDetailClientProps {
   initialLiveArticle?: PublicArticleItem | null;
+}
+
+interface RawCommentNode {
+  id: string;
+  content: string;
+  depth: number;
+  createdAt: string;
+  likeCount: number;
+  likedByMe?: boolean;
+  author: {
+    id: string;
+    name: string;
+    role: "READER" | "EDITOR" | "SUPER_ADMIN";
+  };
+  replies?: RawCommentNode[];
+}
+
+function flattenThreadReplies(
+  nodes: RawCommentNode[] | undefined,
+  articleId: string,
+  articleTitle: string,
+  parentAuthorName?: string,
+): CommentFixture[] {
+  if (!nodes || nodes.length === 0) return [];
+  const flat: CommentFixture[] = [];
+  for (const node of nodes) {
+    flat.push({
+      id: node.id,
+      articleId,
+      articleTitle,
+      authorName: node.author.name,
+      authorRole: node.author.role,
+      status: "VISIBLE",
+      content: node.content,
+      createdAt: new Date(node.createdAt).toLocaleString(),
+      likes: node.likeCount,
+      likedByMe: Boolean(node.likedByMe),
+      flags: 0,
+      ...(parentAuthorName ? { replyToName: parentAuthorName } : {}),
+    });
+    if (node.replies && node.replies.length > 0) {
+      flat.push(
+        ...flattenThreadReplies(
+          node.replies,
+          articleId,
+          articleTitle,
+          node.author.name,
+        ),
+      );
+    }
+  }
+  return flat;
 }
 
 export function ArticleDetailClient({
@@ -93,6 +150,23 @@ export function ArticleDetailClient({
     Boolean(initialLiveArticle?.viewerState?.followingAuthor),
   );
   const [commentText, setCommentText] = React.useState("");
+  const [postingComment, setPostingComment] = React.useState(false);
+  const [replyTarget, setReplyTarget] = React.useState<{
+    rootCommentId: string;
+    targetCommentId: string;
+    targetAuthorName: string;
+  } | null>(null);
+  const [replyText, setReplyText] = React.useState("");
+  const [postingReply, setPostingReply] = React.useState(false);
+  const [expandedThreads, setExpandedThreads] = React.useState<
+    Record<string, boolean>
+  >({});
+  const [actionToast, setActionToast] = React.useState<{
+    text: string;
+    actionHref?: string;
+    actionLabel?: string;
+  } | null>(null);
+  const toastTimerRef = React.useRef<number | null>(null);
   const [comments, setComments] =
     React.useState<CommentFixture[]>(COMMENTS_FIXTURE);
   const [copied, setCopied] = React.useState(false);
@@ -111,6 +185,47 @@ export function ArticleDetailClient({
     null,
   );
   const isLiveArticleRef = React.useRef(Boolean(initialLiveArticle));
+  const recordedSlugRef = React.useRef<string | null>(null);
+
+  const showToast = React.useCallback(
+    (text: string, actionHref?: string, actionLabel?: string) => {
+      setActionToast({ text, actionHref, actionLabel });
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = window.setTimeout(() => {
+        setActionToast(null);
+      }, 3600);
+    },
+    [],
+  );
+
+  const loadCommentsForArticle = React.useCallback(
+    async (articleId: string, articleTitle: string) => {
+      const cmtRes = await apiClient.comments.listForArticle(articleId, 1);
+      setComments(
+        cmtRes.data.map((c) => ({
+          id: c.id,
+          articleId,
+          articleTitle,
+          authorName: c.author.name,
+          authorRole: c.author.role,
+          status: "VISIBLE",
+          content: c.content,
+          createdAt: new Date(c.createdAt).toLocaleString(),
+          likes: c.likeCount,
+          likedByMe: Boolean(c.likedByMe),
+          flags: 0,
+          replies: flattenThreadReplies(
+            c.replies as unknown as RawCommentNode[],
+            articleId,
+            articleTitle,
+          ),
+        })),
+      );
+    },
+    [],
+  );
 
   React.useEffect(() => {
     let active = true;
@@ -125,41 +240,16 @@ export function ArticleDetailClient({
         setBookmarked(Boolean(live.viewerState?.bookmarkedByMe));
         setFollowingAuthor(Boolean(live.viewerState?.followingAuthor));
         setLikeDelta(0);
-        void apiClient.articles
-          .recordView(live.id, { progressPct: 10 })
-          .catch(() => undefined);
-        void apiClient.comments
-          .listForArticle(live.id)
-          .then((cmtRes) => {
-            if (!active) return;
-            setComments(
-              cmtRes.data.map((c) => ({
-                id: c.id,
-                articleId: live.id,
-                articleTitle: live.title,
-                authorName: c.author.name,
-                authorRole: c.author.role,
-                status: "VISIBLE",
-                content: c.content,
-                createdAt: new Date(c.createdAt).toLocaleString(),
-                likes: c.likeCount,
-                flags: 0,
-                replies: c.replies.map((r) => ({
-                  id: r.id,
-                  articleId: live.id,
-                  articleTitle: live.title,
-                  authorName: r.author.name,
-                  authorRole: r.author.role,
-                  status: "VISIBLE",
-                  content: r.content,
-                  createdAt: new Date(r.createdAt).toLocaleString(),
-                  likes: r.likeCount,
-                  flags: 0,
-                })),
-              })),
-            );
-          })
-          .catch(() => undefined);
+
+        if (recordedSlugRef.current !== live.slug) {
+          recordedSlugRef.current = live.slug;
+          void apiClient.articles
+            .recordView(live.id, { progressPct: 10 })
+            .catch(() => undefined);
+        }
+
+        void loadCommentsForArticle(live.id, live.title).catch(() => undefined);
+
         void apiClient.articles
           .list({ category: live.primaryCategory.slug, limit: 5 })
           .then((rel) => {
@@ -177,7 +267,7 @@ export function ArticleDetailClient({
     return () => {
       active = false;
     };
-  }, [slug]);
+  }, [slug, isAuthenticated, loadCommentsForArticle]);
 
   React.useEffect(() => {
     setShareUrl(window.location.href);
@@ -248,7 +338,16 @@ export function ArticleDetailClient({
     setLightboxIndex(idx >= 0 ? idx : 0);
   };
 
+  const loginNextHref = `/login?next=${encodeURIComponent(
+    `/articles/${article.categorySlug}/${article.slug}`,
+  )}`;
+
   const handleToggleLike = async () => {
+    if (isLiveArticleRef.current && !isAuthenticated) {
+      showToast("Sign in to like stories and track favorites.", loginNextHref, "Sign In");
+      return;
+    }
+
     const next = !liked;
     setLiked(next);
     setLikeDelta((d) => d + (next ? 1 : -1));
@@ -256,9 +355,13 @@ export function ArticleDetailClient({
       try {
         const res = await apiClient.articles.toggleLike(article.id);
         setLiked(res.liked);
+        setArticle((prev) => ({ ...prev, likes: res.likeCount }));
+        setLikeDelta(0);
+        showToast(res.liked ? "Liked story" : "Like removed");
       } catch {
         setLiked(!next);
         setLikeDelta((d) => d + (next ? -1 : 1));
+        showToast("Could not update like right now.");
       }
     }
   };
@@ -266,28 +369,68 @@ export function ArticleDetailClient({
   const handleToggleBookmark = async () => {
     const next = !bookmarked;
     setBookmarked(next);
+
+    try {
+      const raw = window.localStorage.getItem("tl_saved_articles");
+      const current: string[] = raw ? JSON.parse(raw) : [];
+      const updated = next
+        ? Array.from(new Set([...current, article.id]))
+        : current.filter((id) => id !== article.id);
+      window.localStorage.setItem("tl_saved_articles", JSON.stringify(updated));
+    } catch {
+      /* ignore localStorage error */
+    }
+
     if (isLiveArticleRef.current && isAuthenticated) {
       try {
         const res = await apiClient.articles.toggleBookmark(article.id);
         setBookmarked(res.bookmarked);
+        showToast(
+          res.bookmarked
+            ? "Saved to your reading list"
+            : "Removed from saved stories",
+          "/account",
+          "Reading List",
+        );
       } catch {
         setBookmarked(!next);
+        showToast("Could not update bookmark right now.");
       }
+    } else if (next) {
+      showToast(
+        "Saved on this device — sign in to sync across devices",
+        loginNextHref,
+        "Sign In",
+      );
+    } else {
+      showToast("Removed from saved stories");
     }
   };
 
   const handleToggleFollowAuthor = async () => {
+    if (isLiveArticleRef.current && !isAuthenticated) {
+      showToast(
+        `Sign in to follow ${article.authorName} and get article alerts.`,
+        loginNextHref,
+        "Sign In",
+      );
+      return;
+    }
+
     const next = !followingAuthor;
     setFollowingAuthor(next);
     if (isLiveArticleRef.current && isAuthenticated) {
       try {
         if (next) {
           await apiClient.reader.subscribeCreator(article.authorId);
+          showToast(`Following ${article.authorName}`);
         } else {
           await apiClient.reader.unsubscribeCreator(article.authorId);
+          showToast(`Unfollowed ${article.authorName}`);
         }
       } catch {
         setFollowingAuthor(!next);
+        showToast("Could not update follow status.");
       }
     }
   };
@@ -296,16 +439,33 @@ export function ArticleDetailClient({
     e.preventDefault();
     const content = commentText.trim();
     if (!content) return;
-    setCommentText("");
 
-    if (isLiveArticleRef.current && isAuthenticated) {
-      try {
-        await apiClient.comments.create(article.id, content);
-      } catch {
-        // fallback to optimistic local view
-      }
+    if (isLiveArticleRef.current && !isAuthenticated) {
+      showToast("Sign in to post a comment on this story.", loginNextHref, "Sign In");
+      return;
     }
 
+    if (isLiveArticleRef.current && isAuthenticated) {
+      setPostingComment(true);
+      try {
+        await apiClient.comments.create(article.id, content);
+        setCommentText("");
+        await loadCommentsForArticle(article.id, article.title);
+        triggerNotificationsSync();
+        showToast("Comment posted! Author & Editors notified.");
+      } catch (err) {
+        showToast(
+          err instanceof ApiClientError
+            ? err.message
+            : "Could not post your comment right now.",
+        );
+      } finally {
+        setPostingComment(false);
+      }
+      return;
+    }
+
+    setCommentText("");
     setComments((prev) => [
       {
         id: `cmt-local-${Date.now()}`,
@@ -317,16 +477,186 @@ export function ArticleDetailClient({
         content,
         createdAt: "Just now",
         likes: 0,
+        likedByMe: false,
         flags: 0,
       },
       ...prev,
     ]);
   };
 
-  const handleShare = () => {
-    navigator.clipboard?.writeText(window.location.href).catch(() => {});
+  const handleSubmitReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!replyTarget) return;
+    const content = replyText.trim();
+    if (!content) return;
+
+    if (isLiveArticleRef.current && !isAuthenticated) {
+      showToast("Sign in to reply to this comment.", loginNextHref, "Sign In");
+      return;
+    }
+
+    const { rootCommentId, targetCommentId } = replyTarget;
+
+    if (isLiveArticleRef.current && isAuthenticated && !targetCommentId.startsWith("cmt-")) {
+      setPostingReply(true);
+      try {
+        await apiClient.comments.reply(targetCommentId, content);
+        setReplyText("");
+        setReplyTarget(null);
+        setExpandedThreads((prev) => ({ ...prev, [rootCommentId]: true }));
+        await loadCommentsForArticle(article.id, article.title);
+        triggerNotificationsSync();
+        showToast("Reply posted!");
+      } catch (err) {
+        showToast(
+          err instanceof ApiClientError
+            ? err.message
+            : "Could not submit reply right now.",
+        );
+      } finally {
+        setPostingReply(false);
+      }
+      return;
+    }
+
+    const newReply: CommentFixture = {
+      id: `cmt-local-${Date.now()}`,
+      articleId: article.id,
+      articleTitle: article.title,
+      authorName: user?.name ?? "Signed-in Reader",
+      authorRole: user?.role ?? "READER",
+      status: "VISIBLE",
+      content,
+      createdAt: "Just now",
+      likes: 0,
+      likedByMe: false,
+      flags: 0,
+      replyToName: replyTarget.targetAuthorName,
+    };
+
+    setComments((prev) =>
+      prev.map((c) =>
+        c.id === rootCommentId
+          ? { ...c, replies: [...(c.replies ?? []), newReply] }
+          : c,
+      ),
+    );
+    setExpandedThreads((prev) => ({ ...prev, [rootCommentId]: true }));
+    setReplyText("");
+    setReplyTarget(null);
+  };
+
+  const handleToggleCommentLike = async (commentId: string) => {
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        commentId,
+      );
+
+    if (isUuid && !isAuthenticated) {
+      showToast("Sign in to like comments.", loginNextHref, "Sign In");
+      return;
+    }
+
+    const applyUpdate = (likedState: boolean, countVal?: number) => {
+      setComments((prev) =>
+        prev.map((c) => {
+          if (c.id === commentId) {
+            return {
+              ...c,
+              likedByMe: likedState,
+              likes: countVal ?? Math.max(0, c.likes + (likedState ? 1 : -1)),
+            };
+          }
+          if (c.replies?.some((r) => r.id === commentId)) {
+            return {
+              ...c,
+              replies: c.replies.map((r) =>
+                r.id === commentId
+                  ? {
+                      ...r,
+                      likedByMe: likedState,
+                      likes:
+                        countVal ??
+                        Math.max(0, r.likes + (likedState ? 1 : -1)),
+                    }
+                  : r,
+              ),
+            };
+          }
+          return c;
+        }),
+      );
+    };
+
+    let currentlyLiked = false;
+    for (const c of comments) {
+      if (c.id === commentId) currentlyLiked = Boolean(c.likedByMe);
+      else {
+        const hit = c.replies?.find((r) => r.id === commentId);
+        if (hit) currentlyLiked = Boolean(hit.likedByMe);
+      }
+    }
+
+    applyUpdate(!currentlyLiked);
+
+    if (isUuid && isAuthenticated) {
+      try {
+        const res = await apiClient.comments.toggleLike(commentId);
+        applyUpdate(res.liked, res.likeCount);
+      } catch {
+        applyUpdate(currentlyLiked);
+        showToast("Could not update comment like.");
+      }
+    }
+  };
+
+  const handleCopyLink = async () => {
+    const targetUrl =
+      typeof window !== "undefined" ? window.location.href : shareUrl;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(targetUrl);
+      } else {
+        throw new Error("Clipboard API unavailable");
+      }
+    } catch {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = targetUrl;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch {
+        /* ignore copy fallback error */
+      }
+    }
     setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    showToast("Article link copied to clipboard!");
+    window.setTimeout(() => setCopied(false), 1800);
+  };
+
+  const handleShare = async () => {
+    const targetUrl =
+      typeof window !== "undefined" ? window.location.href : shareUrl;
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({
+          title: article.title,
+          text: article.subtitle,
+          url: targetUrl,
+        });
+        return;
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") {
+          return;
+        }
+      }
+    }
+    await handleCopyLink();
   };
 
   const openReportDialog = (
@@ -954,14 +1284,19 @@ export function ArticleDetailClient({
 
             {/* Engagement Action Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3">
-              <div className="flex items-center gap-4 text-sm font-medium text-[var(--text-secondary)]">
+              <div className="flex flex-wrap items-center gap-4 text-sm font-semibold text-[var(--text-secondary)]">
                 <button
                   type="button"
                   onClick={() => void handleToggleLike()}
-                  className="inline-flex items-center gap-1.5 hover:text-[var(--brand-crimson)]"
+                  className={`inline-flex items-center gap-1.5 transition-colors hover:text-[var(--brand-crimson)] ${
+                    liked ? "text-[var(--brand-crimson)]" : ""
+                  }`}
                 >
-                  <Heart className="h-4 w-4" aria-hidden="true" />
-                  {article.likes + likeDelta} Likes
+                  <Heart
+                    className={`h-4 w-4 ${liked ? "fill-current" : ""}`}
+                    aria-hidden="true"
+                  />
+                  {Math.max(0, article.likes + likeDelta)} Likes
                 </button>
                 <a
                   href="#comments"
@@ -973,11 +1308,41 @@ export function ArticleDetailClient({
                 <button
                   type="button"
                   onClick={() => void handleToggleBookmark()}
-                  className="inline-flex items-center gap-1.5 hover:text-[var(--brand-primary)]"
+                  className={`inline-flex items-center gap-1.5 transition-colors hover:text-[var(--brand-primary)] ${
+                    bookmarked ? "text-[var(--brand-primary)]" : ""
+                  }`}
                 >
-                  <Bookmark className="h-4 w-4" aria-hidden="true" />
+                  <Bookmark
+                    className={`h-4 w-4 ${bookmarked ? "fill-current" : ""}`}
+                    aria-hidden="true"
+                  />
                   {bookmarked ? "Saved" : "Save"}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyLink()}
+                  className="inline-flex items-center gap-1.5 hover:text-[var(--brand-primary)]"
+                >
+                  {copied ? (
+                    <Check
+                      className="h-4 w-4 text-emerald-600"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Copy className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  {copied ? "Copied" : "Copy"}
+                </button>
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(
+                    `${article.title}\n${shareUrl || ""}`,
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:underline"
+                >
+                  WhatsApp
+                </a>
               </div>
               <button
                 type="button"
@@ -990,11 +1355,21 @@ export function ArticleDetailClient({
               </button>
             </div>
 
-            {/* Comments & Editor Reply Distinction */}
+            {/* Instagram / YouTube-Style Discussion Thread with Highlighted Editor Replies */}
             <section id="comments" className="space-y-5 pt-4">
-              <h2 className="font-serif text-2xl font-semibold text-[var(--text-primary)]">
-                Discussion ({comments.length})
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-serif text-2xl font-semibold text-[var(--text-primary)]">
+                  Discussion ({comments.length})
+                </h2>
+                {!isAuthenticated && (
+                  <Link
+                    href={loginNextHref}
+                    className="text-xs font-semibold text-[var(--brand-primary)] hover:underline"
+                  >
+                    Sign in to comment, reply, or like &rarr;
+                  </Link>
+                )}
+              </div>
 
               <form onSubmit={handleAddComment} className="flex gap-2">
                 <label htmlFor="article-comment-input" className="sr-only">
@@ -1005,10 +1380,18 @@ export function ArticleDetailClient({
                   type="text"
                   value={commentText}
                   onChange={(e) => setCommentText(e.target.value)}
-                  placeholder="Write a thoughtful comment..."
+                  placeholder={
+                    isAuthenticated
+                      ? "Write a thoughtful comment..."
+                      : "Sign in to join the discussion..."
+                  }
                   className="h-11 flex-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 text-base sm:text-sm text-[var(--text-primary)] focus:outline-2 focus:outline-[var(--brand-primary)]"
                 />
-                <Button type="submit" iconRight={<Send />}>
+                <Button
+                  type="submit"
+                  loading={postingComment}
+                  iconRight={<Send />}
+                >
                   Post
                 </Button>
               </form>
@@ -1016,63 +1399,349 @@ export function ArticleDetailClient({
               <div className="space-y-4">
                 {comments
                   .filter((c) => c.status === "VISIBLE")
-                  .map((cmt) => (
-                    <div
-                      key={cmt.id}
-                      className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-bold text-[var(--text-primary)]">
-                            {cmt.authorName}
-                          </span>
-                          <span className="text-xs text-[var(--text-muted)]">
-                            {cmt.createdAt}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openReportDialog("comment", cmt.id, cmt.authorName)
-                          }
-                          className="text-xs text-[var(--text-muted)] hover:text-[var(--status-danger)]"
-                        >
-                          Report
-                        </button>
-                      </div>
-                      <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-                        {cmt.content}
-                      </p>
+                  .map((cmt) => {
+                    const allReplies = cmt.replies ?? [];
+                    const editorReplies = allReplies.filter(
+                      (r) => r.authorRole !== "READER",
+                    );
+                    const readerReplies = allReplies.filter(
+                      (r) => r.authorRole === "READER",
+                    );
+                    const isExpanded = Boolean(expandedThreads[cmt.id]);
+                    const isReplyingHere = replyTarget?.rootCommentId === cmt.id;
 
-                      {cmt.replies?.map((rep) => (
-                        <div
-                          key={rep.id}
-                          className="ml-4 rounded-md border-l-2 border-[var(--brand-teal)] bg-[var(--bg-surface-muted)] p-3 space-y-1.5"
-                        >
+                    return (
+                      <div
+                        key={cmt.id}
+                        className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-bold text-[var(--text-primary)]">
-                              {rep.authorName}
+                            <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--brand-primary)]/12 text-[11px] font-bold text-[var(--brand-primary)]">
+                              {cmt.authorName.slice(0, 2).toUpperCase()}
                             </span>
-                            {rep.authorRole !== "READER" && (
+                            <span className="text-sm font-bold text-[var(--text-primary)]">
+                              {cmt.authorName}
+                            </span>
+                            {cmt.authorRole !== "READER" && (
                               <Badge tone="teal">
                                 <ShieldCheck
                                   className="h-3 w-3"
                                   aria-hidden="true"
                                 />
-                                Editor Reply
+                                Editor
                               </Badge>
                             )}
-                            <span className="text-[11px] text-[var(--text-muted)]">
-                              {rep.createdAt}
+                            <span className="text-xs text-[var(--text-muted)]">
+                              {cmt.createdAt}
                             </span>
                           </div>
-                          <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                            {rep.content}
-                          </p>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openReportDialog("comment", cmt.id, cmt.authorName)
+                            }
+                            className="text-xs text-[var(--text-muted)] hover:text-[var(--status-danger)]"
+                          >
+                            Report
+                          </button>
                         </div>
-                      ))}
-                    </div>
-                  ))}
+
+                        <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+                          {cmt.content}
+                        </p>
+
+                        {/* Comment Actions: Like + Reply */}
+                        <div className="flex flex-wrap items-center gap-4 pt-0.5 text-xs font-semibold text-[var(--text-muted)]">
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleCommentLike(cmt.id)}
+                            aria-pressed={Boolean(cmt.likedByMe)}
+                            className={`inline-flex items-center gap-1.5 transition-colors hover:text-[var(--brand-crimson)] ${
+                              cmt.likedByMe ? "text-[var(--brand-crimson)]" : ""
+                            }`}
+                          >
+                            <Heart
+                              className={`h-3.5 w-3.5 ${
+                                cmt.likedByMe ? "fill-current" : ""
+                              }`}
+                              aria-hidden="true"
+                            />
+                            <span>{cmt.likes}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReplyTarget(
+                                replyTarget?.targetCommentId === cmt.id
+                                  ? null
+                                  : {
+                                      rootCommentId: cmt.id,
+                                      targetCommentId: cmt.id,
+                                      targetAuthorName: cmt.authorName,
+                                    },
+                              );
+                              setReplyText("");
+                            }}
+                            className="inline-flex items-center gap-1 hover:text-[var(--brand-primary)] transition-colors"
+                          >
+                            <CornerDownRight
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                            Reply
+                          </button>
+                        </div>
+
+                        {/* Highlighted Official Editor Replies — Always visible OUTSIDE collapsed user replies */}
+                        {editorReplies.length > 0 && (
+                          <div className="space-y-2 pt-1">
+                            {editorReplies.map((rep) => (
+                              <div
+                                key={rep.id}
+                                className="rounded-md border border-[var(--brand-teal)]/35 border-l-4 border-l-[var(--brand-teal)] bg-[var(--brand-teal)]/8 p-3.5 space-y-2"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-xs font-bold text-[var(--text-primary)]">
+                                      {rep.authorName}
+                                    </span>
+                                    <Badge tone="teal">
+                                      <ShieldCheck
+                                        className="h-3 w-3"
+                                        aria-hidden="true"
+                                      />
+                                      Editor Reply
+                                    </Badge>
+                                    {rep.replyToName && (
+                                      <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                                        &rarr; @{rep.replyToName}
+                                      </span>
+                                    )}
+                                    <span className="text-[11px] text-[var(--text-muted)]">
+                                      {rep.createdAt}
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openReportDialog(
+                                        "comment",
+                                        rep.id,
+                                        rep.authorName,
+                                      )
+                                    }
+                                    className="text-[11px] text-[var(--text-muted)] hover:text-[var(--status-danger)]"
+                                  >
+                                    Report
+                                  </button>
+                                </div>
+                                <p className="text-xs sm:text-[13px] leading-relaxed text-[var(--text-primary)]">
+                                  {rep.content}
+                                </p>
+                                <div className="flex items-center gap-4 text-[11px] font-semibold text-[var(--text-muted)]">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleToggleCommentLike(rep.id)
+                                    }
+                                    className={`inline-flex items-center gap-1 hover:text-[var(--brand-crimson)] ${
+                                      rep.likedByMe
+                                        ? "text-[var(--brand-crimson)]"
+                                        : ""
+                                    }`}
+                                  >
+                                    <Heart
+                                      className={`h-3 w-3 ${
+                                        rep.likedByMe ? "fill-current" : ""
+                                      }`}
+                                      aria-hidden="true"
+                                    />
+                                    {rep.likes}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setReplyTarget({
+                                        rootCommentId: cmt.id,
+                                        targetCommentId: rep.id,
+                                        targetAuthorName: rep.authorName,
+                                      });
+                                      setReplyText("");
+                                    }}
+                                    className="inline-flex items-center gap-1 hover:text-[var(--brand-primary)]"
+                                  >
+                                    <CornerDownRight
+                                      className="h-3 w-3"
+                                      aria-hidden="true"
+                                    />
+                                    Reply
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Collapsible Reader / Other-User Replies Count Button ("14 Replies") */}
+                        {readerReplies.length > 0 && (
+                          <div className="pt-1 space-y-2.5">
+                            <button
+                              type="button"
+                              aria-expanded={isExpanded}
+                              onClick={() =>
+                                setExpandedThreads((prev) => ({
+                                  ...prev,
+                                  [cmt.id]: !isExpanded,
+                                }))
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-bold text-[var(--brand-primary)] hover:bg-[var(--brand-primary)]/8 transition-colors"
+                            >
+                              {isExpanded ? (
+                                <ChevronUp
+                                  className="h-3.5 w-3.5"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <ChevronDown
+                                  className="h-3.5 w-3.5"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              {isExpanded
+                                ? `Hide ${readerReplies.length === 1 ? "reply" : `${readerReplies.length} replies`}`
+                                : `View ${readerReplies.length} ${readerReplies.length === 1 ? "Reply" : "Replies"}`}
+                            </button>
+
+                            {isExpanded && (
+                              <div className="ml-3 space-y-2.5 border-l-2 border-[var(--border-subtle)] pl-4">
+                                {readerReplies.map((rep) => (
+                                  <div
+                                    key={rep.id}
+                                    className="rounded-md bg-[var(--bg-surface-muted)]/60 p-3 space-y-1.5"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="text-xs font-bold text-[var(--text-primary)]">
+                                          {rep.authorName}
+                                        </span>
+                                        {rep.replyToName && (
+                                          <span className="text-[11px] font-medium text-[var(--brand-primary)]">
+                                            @{rep.replyToName}
+                                          </span>
+                                        )}
+                                        <span className="text-[11px] text-[var(--text-muted)]">
+                                          {rep.createdAt}
+                                        </span>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          openReportDialog(
+                                            "comment",
+                                            rep.id,
+                                            rep.authorName,
+                                          )
+                                        }
+                                        className="text-[11px] text-[var(--text-muted)] hover:text-[var(--status-danger)]"
+                                      >
+                                        Report
+                                      </button>
+                                    </div>
+                                    <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                                      {rep.content}
+                                    </p>
+                                    <div className="flex items-center gap-4 text-[11px] font-semibold text-[var(--text-muted)]">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void handleToggleCommentLike(rep.id)
+                                        }
+                                        className={`inline-flex items-center gap-1 hover:text-[var(--brand-crimson)] ${
+                                          rep.likedByMe
+                                            ? "text-[var(--brand-crimson)]"
+                                            : ""
+                                        }`}
+                                      >
+                                        <Heart
+                                          className={`h-3 w-3 ${
+                                            rep.likedByMe ? "fill-current" : ""
+                                          }`}
+                                          aria-hidden="true"
+                                        />
+                                        {rep.likes}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setReplyTarget({
+                                            rootCommentId: cmt.id,
+                                            targetCommentId: rep.id,
+                                            targetAuthorName: rep.authorName,
+                                          });
+                                          setReplyText("");
+                                        }}
+                                        className="inline-flex items-center gap-1 hover:text-[var(--brand-primary)]"
+                                      >
+                                        <CornerDownRight
+                                          className="h-3 w-3"
+                                          aria-hidden="true"
+                                        />
+                                        Reply
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Inline Reply Composer for Comment or Reply */}
+                        {isReplyingHere && replyTarget && (
+                          <form
+                            onSubmit={(e) => void handleSubmitReply(e)}
+                            className="ml-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 space-y-2"
+                          >
+                            <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-muted)]">
+                              <span>
+                                Replying to{" "}
+                                <strong className="text-[var(--text-primary)]">
+                                  @{replyTarget.targetAuthorName}
+                                </strong>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setReplyTarget(null)}
+                                className="hover:text-[var(--text-primary)]"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                            <div className="flex gap-2">
+                              <input
+                                type="text"
+                                autoFocus
+                                value={replyText}
+                                onChange={(e) => setReplyText(e.target.value)}
+                                placeholder={`Write a reply to ${replyTarget.targetAuthorName}...`}
+                                className="h-9 flex-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-primary)] focus:outline-2 focus:outline-[var(--brand-primary)]"
+                              />
+                              <Button
+                                type="submit"
+                                size="sm"
+                                loading={postingReply}
+                                iconRight={<Send />}
+                              >
+                                Reply
+                              </Button>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                    );
+                  })}
               </div>
             </section>
           </article>
@@ -1085,11 +1754,24 @@ export function ArticleDetailClient({
                   Share this story
                 </h3>
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="outline" size="sm" onClick={handleShare}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void handleCopyLink()}
+                  >
                     {copied ? "Link Copied" : "Copy Link"}
                   </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void handleShare()}
+                  >
+                    Share
+                  </Button>
                   <a
-                    href={`https://x.com/intent/tweet?text=${encodeURIComponent(article.title)}`}
+                    href={`https://x.com/intent/tweet?text=${encodeURIComponent(article.title)}${
+                      shareUrl ? `&url=${encodeURIComponent(shareUrl)}` : ""
+                    }`}
                     target="_blank"
                     rel="noopener noreferrer"
                   >
@@ -1099,7 +1781,7 @@ export function ArticleDetailClient({
                   </a>
                   <a
                     href={`https://wa.me/?text=${encodeURIComponent(
-                      `${article.title}${shareUrl ? ` ${shareUrl}` : ""}`,
+                      `${article.title}${shareUrl ? `\n${shareUrl}` : ""}`,
                     )}`}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -1221,7 +1903,7 @@ export function ArticleDetailClient({
           </button>
           <button
             type="button"
-            onClick={handleShare}
+            onClick={() => void handleShare()}
             className="inline-flex items-center gap-1.5"
           >
             {copied ? (
@@ -1231,8 +1913,44 @@ export function ArticleDetailClient({
             )}
             {copied ? "Copied" : "Share"}
           </button>
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(
+              `${article.title}${shareUrl ? `\n${shareUrl}` : ""}`,
+            )}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-400"
+          >
+            WA
+          </a>
         </div>
       </div>
+
+      {actionToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed right-4 bottom-16 lg:bottom-6 z-[80] flex items-center gap-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-brand-navy)] px-4 py-2.5 text-xs font-medium text-white shadow-xl"
+        >
+          <span>{actionToast.text}</span>
+          {actionToast.actionHref && actionToast.actionLabel && (
+            <Link
+              href={actionToast.actionHref}
+              className="rounded bg-[var(--brand-crimson)] px-2 py-0.5 font-bold text-white hover:opacity-90"
+            >
+              {actionToast.actionLabel}
+            </Link>
+          )}
+          <button
+            type="button"
+            aria-label="Dismiss message"
+            onClick={() => setActionToast(null)}
+            className="text-slate-300 hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
     </>
   );
 }

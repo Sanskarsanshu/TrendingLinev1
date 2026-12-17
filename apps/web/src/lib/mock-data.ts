@@ -88,7 +88,9 @@ export interface CommentFixture {
   content: string;
   createdAt: string;
   likes: number;
+  likedByMe?: boolean;
   flags: number;
+  replyToName?: string;
   replies?: CommentFixture[];
 }
 

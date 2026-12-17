@@ -171,10 +171,17 @@ export class NotificationsService {
       body: string;
       articleId?: string | null;
       excludeUserId?: string;
+      excludeUserIds?: string[];
     },
   ): Promise<number> {
+    const excluded = new Set<string>(
+      [
+        ...(input.excludeUserId ? [input.excludeUserId] : []),
+        ...(input.excludeUserIds ?? []),
+      ].filter(Boolean),
+    );
     const uniqueIds = Array.from(new Set(recipientUserIds)).filter(
-      (id) => Boolean(id) && id !== input.excludeUserId,
+      (id) => Boolean(id) && !excluded.has(id),
     );
     let created = 0;
     for (const recipientUserId of uniqueIds) {
@@ -227,6 +234,7 @@ export class NotificationsService {
     articleId?: string | null;
     authorId?: string | null;
     excludeUserId?: string;
+    excludeUserIds?: string[];
   }): Promise<number> {
     try {
       const assignments =

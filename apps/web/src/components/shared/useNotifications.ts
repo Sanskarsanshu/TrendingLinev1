@@ -28,6 +28,10 @@ function broadcastNotificationSync() {
   }
 }
 
+export function triggerNotificationsSync() {
+  broadcastNotificationSync();
+}
+
 export function formatNotificationAge(iso: string): string {
   const ts = new Date(iso).getTime();
   if (Number.isNaN(ts)) return "";
@@ -57,6 +61,7 @@ export function resolveNotificationHref(
     case "ARTICLE_PUBLISHED_GLOBAL":
       return articleHref ?? (role === "SUPER_ADMIN" ? "/admin/dashboard" : role === "EDITOR" ? "/editor/articles" : "/");
     case "COMMENT_REPLY":
+    case "COMMENT_LIKED":
       return articleHref ? `${articleHref}#comments` : "/account";
     case "COMMENT_STATUS_CHANGED":
       return articleHref ?? "/account";

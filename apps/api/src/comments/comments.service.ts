@@ -48,6 +48,7 @@ export interface CommentTreeNode {
     profileImageUrl: string | null;
   };
   likeCount: number;
+  likedByMe: boolean;
   replies: CommentTreeNode[];
 }
 
@@ -64,6 +65,7 @@ export class CommentsService {
     articleId: string,
     page?: string,
     limit?: string,
+    viewerUserId?: string,
   ) {
     const pagination = normalizePagination(page, limit, 50, 20);
 
@@ -115,6 +117,22 @@ export class CommentsService {
       },
     });
 
+    const allIds = [
+      ...roots.map((r) => r.id),
+      ...allComments.map((c) => c.id),
+    ];
+    let likedSet = new Set<string>();
+    if (viewerUserId && allIds.length > 0 && this.prisma.commentLike?.findMany) {
+      const likedRows = await this.prisma.commentLike.findMany({
+        where: {
+          userId: viewerUserId,
+          commentId: { in: allIds },
+        },
+        select: { commentId: true },
+      });
+      likedSet = new Set(likedRows.map((l) => l.commentId));
+    }
+
     const nodeMap = new Map<string, CommentTreeNode>();
     const mapRow = (row: (typeof roots)[number]): CommentTreeNode => ({
       id: row.id,
@@ -128,6 +146,7 @@ export class CommentsService {
       updatedAt: row.updatedAt,
       author: row.user,
       likeCount: row._count.likes,
+      likedByMe: likedSet.has(row.id),
       replies: [],
     });
 
@@ -166,7 +185,12 @@ export class CommentsService {
   ) {
     const article = await this.prisma.article.findFirst({
       where: { id: articleId, status: "PUBLISHED", deletedAt: null },
-      select: { id: true, title: true, authorId: true },
+      select: {
+        id: true,
+        title: true,
+        authorId: true,
+        primaryCategoryId: true,
+      },
     });
     if (!article) {
       throw new NotFoundException({
@@ -190,14 +214,26 @@ export class CommentsService {
       },
     });
 
-    if (this.notificationsService && article.authorId !== userId) {
-      void this.notificationsService.createNotification({
-        recipientUserId: article.authorId,
-        articleId,
-        type: "ARTICLE_COMMENT_RECEIVED",
-        title: `New comment on "${article.title}"`,
-        body: `${created.user.name}: "${dto.content.slice(0, 120)}"`,
-      });
+    if (this.notificationsService) {
+      if (article.primaryCategoryId && this.notificationsService.notifyScopedCategoryEditors) {
+        void this.notificationsService.notifyScopedCategoryEditors({
+          categoryId: article.primaryCategoryId,
+          authorId: article.authorId,
+          excludeUserId: userId,
+          articleId,
+          type: "ARTICLE_COMMENT_RECEIVED",
+          title: `New comment on "${article.title}"`,
+          body: `${created.user.name}: "${dto.content.slice(0, 120)}"`,
+        });
+      } else if (article.authorId !== userId) {
+        void this.notificationsService.createNotification({
+          recipientUserId: article.authorId,
+          articleId,
+          type: "ARTICLE_COMMENT_RECEIVED",
+          title: `New comment on "${article.title}"`,
+          body: `${created.user.name}: "${dto.content.slice(0, 120)}"`,
+        });
+      }
     }
 
     return created;
@@ -217,7 +253,9 @@ export class CommentsService {
         depth: true,
         status: true,
         deletedAt: true,
-        article: { select: { title: true, authorId: true } },
+        article: {
+          select: { title: true, authorId: true, primaryCategoryId: true },
+        },
       },
     });
 
@@ -251,16 +289,32 @@ export class CommentsService {
     });
 
     if (this.notificationsService) {
+      const isStaffReply = created.user.role !== "READER";
       if (parent.userId && parent.userId !== userId) {
         void this.notificationsService.createNotification({
           recipientUserId: parent.userId,
           articleId: parent.articleId,
           type: "COMMENT_REPLY",
-          title: `${created.user.name} replied to your comment`,
-          body: `"${dto.content.slice(0, 120)}"`,
+          title: isStaffReply
+            ? `${created.user.name} (Editor) replied to your comment`
+            : `${created.user.name} replied to your comment`,
+          body: `On "${parent.article?.title ?? "article"}": "${dto.content.slice(0, 120)}"`,
         });
       }
       if (
+        parent.article?.primaryCategoryId &&
+        this.notificationsService.notifyScopedCategoryEditors
+      ) {
+        void this.notificationsService.notifyScopedCategoryEditors({
+          categoryId: parent.article.primaryCategoryId,
+          authorId: parent.article.authorId,
+          excludeUserIds: [userId, ...(parent.userId ? [parent.userId] : [])],
+          articleId: parent.articleId,
+          type: "ARTICLE_COMMENT_RECEIVED",
+          title: `New reply on "${parent.article.title}"`,
+          body: `${created.user.name}: "${dto.content.slice(0, 120)}"`,
+        });
+      } else if (
         parent.article?.authorId &&
         parent.article.authorId !== userId &&
         parent.article.authorId !== parent.userId
@@ -362,7 +416,13 @@ export class CommentsService {
   async toggleLike(commentId: string, userId: string) {
     const comment = await this.prisma.comment.findFirst({
       where: { id: commentId, status: "VISIBLE", deletedAt: null },
-      select: { id: true },
+      select: {
+        id: true,
+        userId: true,
+        articleId: true,
+        content: true,
+        article: { select: { title: true } },
+      },
     });
     if (!comment) {
       throw new NotFoundException({
@@ -383,6 +443,24 @@ export class CommentsService {
       await this.prisma.commentLike.create({
         data: { userId, commentId },
       });
+
+      if (
+        this.notificationsService &&
+        comment.userId &&
+        comment.userId !== userId
+      ) {
+        const liker = await this.prisma.user?.findUnique?.({
+          where: { id: userId },
+          select: { name: true },
+        });
+        void this.notificationsService.createNotification({
+          recipientUserId: comment.userId,
+          articleId: comment.articleId,
+          type: "COMMENT_LIKED",
+          title: `${liker?.name ?? "Someone"} liked your comment`,
+          body: `On "${comment.article?.title ?? "article"}": "${comment.content.slice(0, 100)}"`,
+        });
+      }
     }
 
     const likeCount = await this.prisma.commentLike.count({
