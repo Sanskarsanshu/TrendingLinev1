@@ -6,16 +6,25 @@ import { useParams } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
+  BadgeIndianRupee,
   Bell,
+  Briefcase,
   Calendar,
   Check,
+  CheckCircle2,
   ChevronRight,
+  Clock,
   Copy,
   ExternalLink,
   FileText,
+  GraduationCap,
   History,
+  ListChecks,
+  MapPin,
   ShieldAlert,
   ShieldCheck,
+  Table2,
+  Users,
 } from "lucide-react";
 import { useAuth } from "@/components/shared/AuthProvider";
 import { Badge } from "@/components/ui/Badge";
@@ -26,14 +35,77 @@ import {
 } from "@/lib/api-client";
 
 function fmtDate(iso?: string | null) {
-  if (!iso) return "Not announced";
+  if (!iso) return "To be notified";
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "Not announced";
+  if (Number.isNaN(d.getTime())) return "To be notified";
   return d.toLocaleDateString("en-IN", {
     day: "2-digit",
     month: "short",
     year: "numeric",
   });
+}
+
+function getDeadlineStatus(lastDateIso?: string | null): {
+  label: string;
+  tone: "crimson" | "warning" | "neutral" | "teal";
+  isClosed: boolean;
+} | null {
+  if (!lastDateIso) return null;
+  const target = new Date(lastDateIso);
+  if (Number.isNaN(target.getTime())) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const targetDay = new Date(target);
+  targetDay.setHours(0, 0, 0, 0);
+  const diffDays = Math.round(
+    (targetDay.getTime() - today.getTime()) / (1000 * 60 * 60 * 24),
+  );
+
+  if (diffDays < 0) {
+    return { label: "Application Closed", tone: "neutral", isClosed: true };
+  }
+  if (diffDays === 0) {
+    return { label: "Last Day Today!", tone: "crimson", isClosed: false };
+  }
+  if (diffDays <= 5) {
+    return {
+      label: `${diffDays} day${diffDays === 1 ? "" : "s"} left`,
+      tone: "crimson",
+      isClosed: false,
+    };
+  }
+  if (diffDays <= 14) {
+    return { label: `${diffDays} days left`, tone: "warning", isClosed: false };
+  }
+  return { label: `${diffDays} days remaining`, tone: "teal", isClosed: false };
+}
+
+function cleanDisplaySummary(raw?: string | null): string | null {
+  if (!raw) return null;
+  let text = raw.replace(/\s+/g, " ").trim();
+  const checkIdx = text.indexOf("✅");
+  if (checkIdx > 25) {
+    text = text.slice(0, checkIdx).trim();
+  }
+  text = text.replace(/^[✅📌🔔👉\s]+/, "").trim();
+  if (text.length > 420) {
+    const cut = text.slice(0, 420);
+    const period = cut.lastIndexOf(".");
+    text = period > 120 ? cut.slice(0, period + 1) : `${cut.trim()}...`;
+  }
+  return text || null;
+}
+
+function formatAgeText(
+  ageText?: string | null,
+  min?: number | null,
+  max?: number | null,
+): string {
+  if (ageText) return ageText;
+  if (min && max) return `${min} to ${max} Years (relaxation as per Govt rules)`;
+  if (max) return `Maximum ${max} Years`;
+  if (min) return `Minimum ${min} Years`;
+  return "Refer to official notification PDF";
 }
 
 export function GovtNoticeDetailClient() {
@@ -115,8 +187,8 @@ export function GovtNoticeDetailClient() {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-5xl px-4 py-12 text-sm text-[var(--text-muted)]">
-        Loading official recruitment dossier...
+      <div className="mx-auto max-w-6xl px-4 py-12 text-sm text-[var(--text-muted)]">
+        Loading recruitment details, important dates, salary &amp; eligibility...
       </div>
     );
   }
@@ -137,6 +209,25 @@ export function GovtNoticeDetailClient() {
       </div>
     );
   }
+
+  const meta = notice.extraMetadataJson ?? null;
+  const deadline = getDeadlineStatus(notice.lastDate);
+  const summaryText = cleanDisplaySummary(meta?.cleanSummary ?? notice.summary);
+  const importantDates = meta?.importantDates ?? [];
+  const importantLinks = meta?.importantLinks ?? [];
+  const howToApplySteps = meta?.howToApplySteps ?? [];
+  const tables = meta?.tables ?? [];
+  const vacanciesDisplay =
+    notice.vacanciesCount !== null
+      ? notice.vacanciesCount.toLocaleString("en-IN")
+      : notice.vacanciesText || "Refer Notice";
+  const salaryDisplay =
+    meta?.salaryText || "As per Government Pay Matrix / Authority Rules";
+  const ageDisplay = formatAgeText(
+    meta?.ageLimitText,
+    notice.ageLimitMin,
+    notice.ageLimitMax,
+  );
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
@@ -189,7 +280,9 @@ export function GovtNoticeDetailClient() {
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
           <span className="inline-flex items-center gap-2 font-semibold">
             <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            Discovered from {notice.sourceName} ({notice.verificationStatus.replace(/_/g, " ")}). Cross-check official notification before applying.
+            Discovered from {notice.sourceName} (
+            {notice.verificationStatus.replace(/_/g, " ")}). Cross-check
+            official notification before applying.
           </span>
         </div>
       )}
@@ -197,6 +290,7 @@ export function GovtNoticeDetailClient() {
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Main Dossier */}
         <div className="lg:col-span-8 space-y-6">
+          {/* Hero Header */}
           <header className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="crimson">{notice.type.replace(/_/g, " ")}</Badge>
@@ -205,23 +299,54 @@ export function GovtNoticeDetailClient() {
               {notice.advertisementNumber && (
                 <Badge tone="teal">Advt: {notice.advertisementNumber}</Badge>
               )}
+              {deadline && <Badge tone={deadline.tone}>{deadline.label}</Badge>}
             </div>
 
             <h1 className="font-serif text-2xl sm:text-3xl font-bold leading-snug text-[var(--text-primary)]">
               {notice.title}
             </h1>
-            <p className="text-xs text-[var(--text-muted)]">
-              Authority: <strong className="text-[var(--text-primary)]">{notice.organization}</strong> · Published{" "}
-              {fmtDate(notice.publishedAt)} · Revision v{notice.currentRevision}
-            </p>
 
-            {notice.summary && (
-              <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-                {notice.summary}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-muted)]">
+              <span>
+                Authority:{" "}
+                <strong className="text-[var(--text-primary)]">
+                  {notice.organization}
+                </strong>
+              </span>
+              {meta?.postName && (
+                <span>
+                  Post:{" "}
+                  <strong className="text-[var(--text-primary)]">
+                    {meta.postName}
+                  </strong>
+                </span>
+              )}
+              <span>Published {fmtDate(notice.publishedAt)}</span>
+              <span>Revision v{notice.currentRevision}</span>
+            </div>
+
+            {summaryText && (
+              <p className="border-l-2 border-[var(--brand-crimson)] pl-3.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+                {summaryText}
               </p>
             )}
 
             <div className="flex flex-wrap items-center gap-2 pt-2">
+              {notice.applyUrl && (
+                <a
+                  href={notice.applyUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    iconRight={<ExternalLink />}
+                  >
+                    Apply / Official Link
+                  </Button>
+                </a>
+              )}
               <Button
                 variant={subscribed ? "outline" : "crimson"}
                 size="sm"
@@ -258,63 +383,332 @@ export function GovtNoticeDetailClient() {
             )}
           </header>
 
-          {/* Key Dates & Vacancy Details Table */}
-          <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
-            <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
-              <Calendar className="h-4 w-4 text-[var(--brand-crimson)]" aria-hidden="true" />
-              Important Dates &amp; Eligibility
-            </h2>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {[
-                ["Vacancies", notice.vacanciesText || "Refer to official notice"],
-                ["Qualification", notice.qualification || "Refer to official PDF"],
-                ["Application Opening", fmtDate(notice.applicationStartDate)],
-                ["Last Date to Apply", fmtDate(notice.lastDate)],
-                ["Exam Date", fmtDate(notice.examDate)],
-                ["Result Date", fmtDate(notice.resultDate)],
-                ["Application Fee", notice.applicationFee || "As per authority rules"],
-                [
-                  "Age Limit",
-                  notice.ageLimitMin || notice.ageLimitMax
-                    ? `${notice.ageLimitMin ?? "Min"} - ${notice.ageLimitMax ?? "Max"} yrs`
-                    : "As per official notification",
-                ],
-              ].map(([label, val]) => (
-                <div
-                  key={label}
-                  className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5"
-                >
+          {/* SECTION 1: IMPORTANT DATES + IMPORTANT NUMBERS & SALARY */}
+          <div className="grid gap-5 md:grid-cols-2">
+            {/* Important Dates Card */}
+            <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
+              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+                <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+                  <Calendar
+                    className="h-4 w-4 text-[var(--brand-crimson)]"
+                    aria-hidden="true"
+                  />
+                  Important Dates
+                </h2>
+                {deadline && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--brand-crimson)]">
+                    <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                    {deadline.label}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    {label}
+                    Start Date
                   </p>
-                  <p className="mt-0.5 text-sm font-bold text-[var(--text-primary)]">
-                    {val}
+                  <p className="mt-1 text-sm font-bold text-[var(--text-primary)]">
+                    {fmtDate(notice.applicationStartDate)}
                   </p>
                 </div>
-              ))}
+
+                <div className="rounded-md border border-[var(--brand-crimson)]/40 bg-[var(--brand-crimson)]/5 p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--brand-crimson)]">
+                    Last / End Date
+                  </p>
+                  <p className="mt-1 text-sm font-extrabold text-[var(--text-primary)]">
+                    {fmtDate(notice.lastDate)}
+                  </p>
+                </div>
+
+                <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    Exam Date
+                  </p>
+                  <p className="mt-1 text-sm font-bold text-[var(--text-primary)]">
+                    {fmtDate(notice.examDate)}
+                  </p>
+                </div>
+
+                <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    Result Date
+                  </p>
+                  <p className="mt-1 text-sm font-bold text-[var(--text-primary)]">
+                    {fmtDate(notice.resultDate)}
+                  </p>
+                </div>
+              </div>
+
+              {importantDates.length > 0 && (
+                <div className="border-t border-[var(--border-subtle)] pt-3 space-y-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    Full Schedule &amp; Milestones
+                  </p>
+                  <ul className="divide-y divide-[var(--border-subtle)] text-xs">
+                    {importantDates.slice(0, 8).map((row, idx) => (
+                      <li
+                        key={`${row.label}-${idx}`}
+                        className="flex items-start justify-between gap-3 py-1.5"
+                      >
+                        <span className="text-[var(--text-secondary)]">
+                          {row.label}
+                        </span>
+                        <span className="shrink-0 font-bold text-[var(--text-primary)] text-right">
+                          {row.value}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </section>
+
+            {/* Important Numbers & Salary Card */}
+            <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
+              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
+                <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+                  <BadgeIndianRupee
+                    className="h-4 w-4 text-[var(--brand-primary)]"
+                    aria-hidden="true"
+                  />
+                  Important Numbers &amp; Pay
+                </h2>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="rounded-md border border-[var(--border-subtle)] bg-[#0b192c] p-3.5 text-white">
+                  <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-300">
+                    <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                    Number of Posts
+                  </p>
+                  <p className="mt-1 font-serif text-xl font-bold leading-tight text-white">
+                    {vacanciesDisplay}
+                  </p>
+                  {notice.vacanciesText &&
+                    notice.vacanciesCount !== null && (
+                      <p className="mt-0.5 text-[11px] text-slate-300">
+                        {notice.vacanciesText}
+                      </p>
+                    )}
+                </div>
+
+                <div className="rounded-md border border-emerald-500/35 bg-emerald-500/10 p-3.5">
+                  <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                    <BadgeIndianRupee className="h-3.5 w-3.5" aria-hidden="true" />
+                    Salary / Pay Scale
+                  </p>
+                  <p className="mt-1 text-sm font-extrabold leading-snug text-[var(--text-primary)]">
+                    {salaryDisplay}
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2.5 text-xs">
+                <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    Application Fee
+                  </p>
+                  <p className="mt-0.5 font-semibold text-[var(--text-primary)] leading-relaxed">
+                    {notice.applicationFee ||
+                      "As per authority rules (check official PDF)"}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5">
+                    <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      <MapPin className="h-3 w-3" aria-hidden="true" />
+                      Job Location
+                    </p>
+                    <p className="mt-0.5 font-bold text-[var(--text-primary)]">
+                      {meta?.jobLocation || notice.state || "All India"}
+                    </p>
+                  </div>
+
+                  <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5">
+                    <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      <Briefcase className="h-3 w-3" aria-hidden="true" />
+                      Category
+                    </p>
+                    <p className="mt-0.5 font-bold text-[var(--text-primary)]">
+                      {notice.employmentType || "Government"}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          {/* SECTION 2: ELIGIBILITY CRITERIA */}
+          <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
+            <div className="border-b border-[var(--border-subtle)] pb-3">
+              <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+                <GraduationCap
+                  className="h-4 w-4 text-[var(--brand-crimson)]"
+                  aria-hidden="true"
+                />
+                Eligibility Criteria &amp; Selection Process
+              </h2>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 space-y-1.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--brand-crimson)]">
+                  Educational Qualification
+                </p>
+                <p className="text-sm font-semibold leading-relaxed text-[var(--text-primary)]">
+                  {meta?.qualification ||
+                    notice.qualification ||
+                    "Refer to the official advertisement PDF for detailed post-wise qualifications."}
+                </p>
+              </div>
+
+              <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 space-y-1.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--brand-primary)]">
+                  Age Limit &amp; Relaxation
+                </p>
+                <p className="text-sm font-semibold leading-relaxed text-[var(--text-primary)]">
+                  {ageDisplay}
+                </p>
+                {notice.ageRelaxation && (
+                  <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                    Relaxation: {notice.ageRelaxation}
+                  </p>
+                )}
+              </div>
             </div>
 
             {notice.selectionProcess && (
-              <div className="pt-2">
-                <p className="text-xs font-bold text-[var(--text-primary)]">
+              <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 space-y-1.5">
+                <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  <CheckCircle2
+                    className="h-3.5 w-3.5 text-emerald-600"
+                    aria-hidden="true"
+                  />
                   Selection Process
                 </p>
-                <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+                <p className="text-sm leading-relaxed text-[var(--text-primary)]">
                   {notice.selectionProcess}
+                </p>
+              </div>
+            )}
+
+            {notice.examPattern && (
+              <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 space-y-1.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  Exam Pattern
+                </p>
+                <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                  {notice.examPattern}
                 </p>
               </div>
             )}
           </section>
 
-          {/* Revision History */}
+          {/* SECTION 3: POST-WISE / UNIT-WISE VACANCY & DETAILS TABLES */}
+          {tables.length > 0 && (
+            <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-5">
+              <div className="border-b border-[var(--border-subtle)] pb-3">
+                <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+                  <Table2
+                    className="h-4 w-4 text-[var(--brand-primary)]"
+                    aria-hidden="true"
+                  />
+                  Detailed Post-Wise Breakdown
+                </h2>
+              </div>
+
+              {tables.map((tbl, tIdx) => (
+                <div key={`${tbl.title}-${tIdx}`} className="space-y-2">
+                  {tbl.title && (
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                      {tbl.title}
+                    </h3>
+                  )}
+                  <div className="overflow-x-auto rounded-md border border-[var(--border-subtle)]">
+                    <table className="w-full text-left text-xs">
+                      {tbl.headers.length > 0 && (
+                        <thead className="bg-[#0b192c] text-white">
+                          <tr>
+                            {tbl.headers.map((h, hIdx) => (
+                              <th
+                                key={`${h}-${hIdx}`}
+                                className="px-3.5 py-2.5 font-bold uppercase tracking-wider text-[11px]"
+                              >
+                                {h}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                      )}
+                      <tbody className="divide-y divide-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                        {tbl.rows.map((row, rIdx) => (
+                          <tr
+                            key={rIdx}
+                            className="hover:bg-[var(--bg-surface)] transition-colors"
+                          >
+                            {row.map((cell, cIdx) => (
+                              <td
+                                key={cIdx}
+                                className={`px-3.5 py-2.5 text-[var(--text-primary)] ${
+                                  cIdx === 0 ? "font-semibold" : ""
+                                }`}
+                              >
+                                {cell}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ))}
+            </section>
+          )}
+
+          {/* SECTION 4: HOW TO APPLY STEPS */}
+          {howToApplySteps.length > 0 && (
+            <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
+              <div className="border-b border-[var(--border-subtle)] pb-3">
+                <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+                  <ListChecks
+                    className="h-4 w-4 text-[var(--brand-crimson)]"
+                    aria-hidden="true"
+                  />
+                  How to Apply Online
+                </h2>
+              </div>
+              <ol className="space-y-2.5">
+                {howToApplySteps.map((step, sIdx) => (
+                  <li key={sIdx} className="flex items-start gap-3 text-sm">
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[#0b192c] text-[11px] font-bold text-white">
+                      {sIdx + 1}
+                    </span>
+                    <span className="leading-relaxed text-[var(--text-secondary)]">
+                      {step}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+
+          {/* SECTION 5: REVISION HISTORY */}
           <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-3">
             <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
-              <History className="h-4 w-4 text-[var(--brand-primary)]" aria-hidden="true" />
+              <History
+                className="h-4 w-4 text-[var(--brand-primary)]"
+                aria-hidden="true"
+              />
               Notice Revision &amp; Correction Log
             </h2>
             {data.notice.revisions.length === 0 ? (
               <p className="text-xs text-[var(--text-muted)]">
-                Initial published revision (v{notice.currentRevision}) — no corrections detected yet.
+                Initial published revision (v{notice.currentRevision}) — no
+                corrections detected yet.
               </p>
             ) : (
               <div className="space-y-2.5">
@@ -329,7 +723,9 @@ export function GovtNoticeDetailClient() {
                         {new Date(rev.detectedAt).toLocaleString()}
                       </span>
                     </div>
-                    <p className="text-[var(--text-secondary)]">{rev.changeSummary}</p>
+                    <p className="text-[var(--text-secondary)]">
+                      {rev.changeSummary}
+                    </p>
                   </div>
                 ))}
               </div>
@@ -345,7 +741,11 @@ export function GovtNoticeDetailClient() {
             </h3>
             <div className="flex flex-col gap-2">
               {notice.applyUrl && (
-                <a href={notice.applyUrl} target="_blank" rel="noopener noreferrer">
+                <a
+                  href={notice.applyUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
                   <Button
                     variant="crimson"
                     className="w-full"
@@ -371,7 +771,11 @@ export function GovtNoticeDetailClient() {
                 </a>
               )}
               {notice.resultUrl && (
-                <a href={notice.resultUrl} target="_blank" rel="noopener noreferrer">
+                <a
+                  href={notice.resultUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
                   <Button
                     variant="primary"
                     className="w-full"
@@ -412,6 +816,31 @@ export function GovtNoticeDetailClient() {
                 </a>
               )}
             </div>
+
+            {importantLinks.length > 0 && (
+              <div className="border-t border-[var(--border-subtle)] pt-3 space-y-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  Extracted Recruitment Links
+                </p>
+                <div className="space-y-1.5">
+                  {importantLinks.slice(0, 6).map((lnk, lIdx) => (
+                    <a
+                      key={`${lnk.url}-${lIdx}`}
+                      href={lnk.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center justify-between gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--brand-primary)] hover:text-[var(--brand-primary)]"
+                    >
+                      <span className="truncate">{lnk.label}</span>
+                      <ExternalLink
+                        className="h-3.5 w-3.5 shrink-0"
+                        aria-hidden="true"
+                      />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {data.notice.sourceItems.length > 0 && (

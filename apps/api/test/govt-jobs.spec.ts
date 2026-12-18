@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { inspectPdfBufferText } from "../src/govt-jobs/parsers/pdf.parser";
+import {
+  cleanEditorialSummary,
+  extractStructuredNoticeDetails,
+} from "../src/govt-jobs/parsers/detail-page.parser";
 import { extractNoticeLinksFromHtml } from "../src/govt-jobs/parsers/html.parser";
 import { extractDatesFromNoticeText } from "../src/govt-jobs/parsers/date.parser";
 import { parseRssOrAtomFeed } from "../src/govt-jobs/parsers/rss.parser";
@@ -345,5 +349,91 @@ describe("Government Jobs Intelligence Platform", () => {
       title: "UPSC Recruitment A (Apply Online)",
     });
     expect(k1).toBe(k2);
+  });
+
+  it("prevents roundup UPSC/URL misclassification and extracts structured salary, dates, eligibility, and tables", () => {
+    // 1. Roundup posts mentioning UPSC in body + /2026/12/ in URL must not become UPSC ADVT 12/2026
+    expect(
+      extractAdvertisementNumber(
+        "https://www.indgovtjobs.in/2026/12/10th-12th-pass-govt-jobs.html latest jobs list",
+      ),
+    ).toBeNull();
+
+    const classifier = new GovtJobsClassificationService();
+    const roundupClassified = classifier.classifyNotice({
+      externalId: "roundup-1",
+      title: "10th 12th Pass Govt Jobs 2027 (5539+ All India Vacancies)",
+      rawUrl: "https://www.indgovtjobs.in/2026/12/10th-12th-pass-govt-jobs.html",
+      description:
+        "Latest Government Jobs span across Indian Army, Navy, Railways, UPSC, Banking. ✅ Latest 10th Pass Govt Jobs — December 2026 List",
+      categories: ["10th 12th Pass Govt Jobs"],
+    });
+    expect(roundupClassified.department).toBe("All India / Multi-Board");
+    expect(roundupClassified.advertisementNumber).toBeNull();
+
+    // 2. Clean summary strips raw checklist blobs
+    const cleaned = cleanEditorialSummary(
+      "Latest Government Jobs for 10th pass candidates across India. ✅ Latest 10th Pass Govt Jobs List: Field Collection - 2000+",
+    );
+    expect(cleaned).toBe(
+      "Latest Government Jobs for 10th pass candidates across India.",
+    );
+
+    // 3. Structured HTML table detail extraction (Salary, Dates, Eligibility, Breakdown Table)
+    const sampleHtml = `
+      <article>
+        <p>Eastern Railway has invited online applications for 3304 Act Apprentice posts across multiple workshops.</p>
+        <table>
+          <tr><td>Organization Name</td><td>Eastern Railway (RRC ER)</td></tr>
+          <tr><td>Post Name</td><td>Act Apprentice (ITI Trades)</td></tr>
+          <tr><td>Total Vacancies</td><td>3304 Posts</td></tr>
+          <tr><td>Stipend / Pay Scale</td><td>Rs. 7,000 - Rs. 9,500 per month as per Railway Board rules</td></tr>
+          <tr><td>Age Limit</td><td>15 to 24 Years as on 01-01-2027 (SC/ST +5 yrs, OBC +3 yrs)</td></tr>
+          <tr><td>Educational Qualification</td><td>10th Class pass with 50% marks and ITI Certificate in relevant trade</td></tr>
+          <tr><td>Application Fee</td><td>General / OBC: Rs. 100 | SC / ST / PwBD / Women: Nil</td></tr>
+          <tr><td>Selection Process</td><td>Merit list based on 10th and ITI marks</td></tr>
+          <tr><td>Job Location</td><td>Kolkata & Eastern Region, India</td></tr>
+        </table>
+        <table>
+          <tr><th>Division / Workshop</th><th>Total Posts</th></tr>
+          <tr><td>Howrah Division</td><td>659</td></tr>
+          <tr><td>Sealdah Division</td><td>440</td></tr>
+          <tr><td>Liluah Workshop</td><td>612</td></tr>
+        </table>
+        <table>
+          <tr><td>Starting Date for Online Application</td><td>22 December 2026</td></tr>
+          <tr><td>Last Date for Registration</td><td>21 January 2027</td></tr>
+          <tr><td>Merit List Date</td><td>10 February 2027</td></tr>
+        </table>
+        <table>
+          <tr><td>Official Notification PDF</td><td><a href="https://rrcer.indianrailways.gov.in/uploads/advt-01-2026.pdf">Download PDF</a></td></tr>
+          <tr><td>Apply Online</td><td><a href="https://rrcer.indianrailways.gov.in/apply">Apply Here</a></td></tr>
+        </table>
+        <h2>How to Apply</h2>
+        <ol>
+          <li>Visit the official RRC Eastern Railway portal and click New Registration.</li>
+          <li>Upload scanned 10th marksheet and ITI certificate, pay fee, and submit before 21 January 2027.</li>
+        </ol>
+      </article>
+    `;
+
+    const details = extractStructuredNoticeDetails(
+      sampleHtml,
+      "https://www.indgovtjobs.in/2026/12/eastern-railway-apprentice.html",
+    );
+    expect(details.organization).toContain("Eastern Railway");
+    expect(details.postName).toContain("Act Apprentice");
+    expect(details.vacanciesCount).toBe(3304);
+    expect(details.salaryText).toContain("7,000");
+    expect(details.ageLimitMin).toBe(15);
+    expect(details.ageLimitMax).toBe(24);
+    expect(details.qualification).toContain("10th Class");
+    expect(details.applicationFee).toContain("Rs. 100");
+    expect(details.applicationStartDate?.slice(0, 10)).toBe("2026-12-22");
+    expect(details.lastDate?.slice(0, 10)).toBe("2027-01-21");
+    expect(details.tables.length).toBeGreaterThanOrEqual(1);
+    expect(details.tables[0]!.rows.length).toBeGreaterThanOrEqual(2);
+    expect(details.howToApplySteps).toHaveLength(2);
+    expect(details.importantLinks.some((l) => l.isOfficial)).toBe(true);
   });
 });

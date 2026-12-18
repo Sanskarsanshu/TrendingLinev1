@@ -1,6 +1,7 @@
 import {
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from "@nestjs/common";
 import type { Prisma } from "@trendinglines/database";
@@ -21,10 +22,13 @@ import {
   buildNoticeSlug,
   extractAdvertisementNumber,
 } from "../utils/deduplication";
+import { enrichGovtNoticeRecord } from "../utils/notice-enrichment";
 import { GovtJobsNotificationService } from "./govt-jobs-notification.service";
 
 @Injectable()
 export class GovtJobsService {
+  private readonly logger = new Logger(GovtJobsService.name);
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(AuditService) private readonly auditService: AuditService,
@@ -194,40 +198,42 @@ export class GovtJobsService {
   }
 
   async getNoticeBySlug(slug: string) {
-    const notice = await this.prisma.govtNotice.findFirst({
-      where: { slug, status: "PUBLISHED", verificationStatus: { not: "REJECTED" } },
-      include: {
-        source: {
-          select: {
-            key: true,
-            name: true,
-            sourceType: true,
-            isOfficialAuthority: true,
-            baseUrl: true,
-            lastSuccessAt: true,
-          },
-        },
-        revisions: {
-          orderBy: { revisionNumber: "desc" },
-          take: 15,
-        },
-        events: {
-          orderBy: { eventDate: "asc" },
-        },
-        sourceItems: {
-          select: {
-            id: true,
-            title: true,
-            rawUrl: true,
-            resolvedOfficialUrl: true,
-            fetchedAt: true,
-            source: {
-              select: { name: true, isOfficialAuthority: true },
-            },
-          },
-          take: 10,
+    const includeSpec = {
+      source: {
+        select: {
+          key: true,
+          name: true,
+          sourceType: true,
+          isOfficialAuthority: true,
+          baseUrl: true,
+          lastSuccessAt: true,
         },
       },
+      revisions: {
+        orderBy: { revisionNumber: "desc" as const },
+        take: 15,
+      },
+      events: {
+        orderBy: { eventDate: "asc" as const },
+      },
+      sourceItems: {
+        select: {
+          id: true,
+          title: true,
+          rawUrl: true,
+          resolvedOfficialUrl: true,
+          fetchedAt: true,
+          source: {
+            select: { name: true, isOfficialAuthority: true },
+          },
+        },
+        take: 10,
+      },
+    };
+
+    let notice = await this.prisma.govtNotice.findFirst({
+      where: { slug, status: "PUBLISHED", verificationStatus: { not: "REJECTED" } },
+      include: includeSpec,
     });
 
     if (!notice) {
@@ -235,6 +241,29 @@ export class GovtJobsService {
         code: "GOVT_NOTICE_NOT_FOUND",
         message: "Government notice not found.",
       });
+    }
+
+    const meta = notice.extraMetadataJson as Record<string, unknown> | null;
+    if (!meta || typeof meta.enrichedAt !== "string") {
+      try {
+        const enriched = await enrichGovtNoticeRecord(this.prisma, notice.id, {
+          logger: this.logger,
+          timeoutMs: 6000,
+        });
+        if (enriched) {
+          const refreshed = await this.prisma.govtNotice.findFirst({
+            where: { id: notice.id },
+            include: includeSpec,
+          });
+          if (refreshed) {
+            notice = refreshed;
+          }
+        }
+      } catch (err) {
+        this.logger.debug(
+          `On-demand enrichment failed for ${slug}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
     }
 
     const related = await this.prisma.govtNotice.findMany({

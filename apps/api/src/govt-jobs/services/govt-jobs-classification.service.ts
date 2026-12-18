@@ -66,21 +66,30 @@ export class GovtJobsClassificationService {
     raw: RawFetchedNotice,
     defaults?: { defaultDepartment?: string | null; defaultState?: string | null },
   ): ClassifiedGovtNotice {
-    const combined = `${raw.title} ${raw.description} ${raw.categories.join(" ")}`;
+    const cats = (raw.categories ?? []).join(" ");
+    const combined = `${raw.title} ${raw.description} ${cats}`;
 
     const type = this.detectNoticeType(raw.title, combined);
+    // Prioritize title + categories when inferring department to avoid roundup false positives in descriptions
+    const primaryContext = `${raw.title} ${cats}`;
+    const isRoundupSummary =
+      /\b(10th\s*12th|all\s*india\s*vacancies|latest\s*govt\s*jobs|various\s*vacancies|list\s*of\s*govt)\b/i.test(
+        raw.title,
+      );
     const deptInfo = this.detectDepartment(
-      combined,
+      isRoundupSummary ? primaryContext : `${primaryContext} ${raw.description.slice(0, 260)}`,
       raw.departmentHint ?? defaults?.defaultDepartment,
+      isRoundupSummary ? "All India / Multi-Board" : undefined,
     );
     const state = this.detectState(
-      combined,
+      isRoundupSummary ? primaryContext : combined,
       raw.stateHint ?? defaults?.defaultState ?? null,
     );
     const { vacanciesCount, vacanciesText } = this.extractVacancies(combined);
     const qualification = this.extractQualification(combined);
     const advertisementNumber =
-      raw.advertisementNumber ?? extractAdvertisementNumber(combined);
+      raw.advertisementNumber ??
+      extractAdvertisementNumber(`${raw.title} ${raw.description.slice(0, 400)}`);
     const dates = extractDatesFromNoticeText(
       raw.rawDatesText ? `${raw.rawDatesText} ${combined}` : combined,
     );
@@ -167,6 +176,7 @@ export class GovtJobsClassificationService {
   private detectDepartment(
     text: string,
     hint?: string | null,
+    fallbackDept = "Central Government",
   ): { department: string; organization: string } {
     for (const rule of DEPARTMENT_RULES) {
       if (rule.pattern.test(text)) {
@@ -176,7 +186,7 @@ export class GovtJobsClassificationService {
         };
       }
     }
-    const cleanHint = hint?.trim() || "Central Government";
+    const cleanHint = hint?.trim() || fallbackDept;
     return { department: cleanHint, organization: cleanHint };
   }
 

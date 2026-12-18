@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 
 export function extractAdvertisementNumber(text: string): string | null {
+  const withoutUrls = text.replace(/https?:\/\/\S+/gi, " ");
   const patterns = [
-    /\b(?:Advt\.?|Advertisement|CEN|F\.?\s*No\.?|Notification|Notice)\s*(?:No\.?|Number)?\s*[:\-]?\s*([A-Z0-9\/\-_.]*\d[A-Z0-9\/\-_.]{1,30})/i,
-    /\b(\d{1,3}\/\d{4}(?:-[A-Z0-9]+)?)\b/,
+    /\b(?:Advt\.?|Advertisement|CEN|F\.?\s*No\.?|Notification)\s*(?:No\.?|Number)?\s*[:\-]?\s*([A-Z0-9\/\-_.]*\d[A-Z0-9\/\-_.]{1,30})/i,
+    /\b(?:CEN|ADVT)\s*[-\/]?\s*(\d{1,3}\/\d{4}(?:-[A-Z0-9]+)?)\b/i,
   ];
   for (const re of patterns) {
-    const m = text.match(re);
+    const m = withoutUrls.match(re);
     if (m?.[1]) {
       const cleaned = m[1].replace(/[.,;:]+$/, "").toUpperCase();
       if (cleaned.length >= 4 && /\d/.test(cleaned)) return cleaned;

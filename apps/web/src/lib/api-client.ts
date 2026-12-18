@@ -1405,6 +1405,7 @@ export interface GovtNoticeItem {
   sourceName: string;
   summary: string | null;
   fieldEvidenceJson: Record<string, unknown> | null;
+  extraMetadataJson?: GovtNoticeExtraMetadata | null;
   sourceConfidence: number;
   verificationStatus: GovtVerificationStatus;
   status: GovtPublicationStatus;
@@ -1413,6 +1414,34 @@ export interface GovtNoticeItem {
   fetchedAt: string;
   lastVerifiedAt: string | null;
   isPinned: boolean;
+}
+
+export interface GovtNoticeExtraMetadata {
+  enrichedAt?: string;
+  enrichedAttemptedAt?: string;
+  cleanSummary?: string | null;
+  organization?: string | null;
+  postName?: string | null;
+  qualification?: string | null;
+  salaryText?: string | null;
+  ageLimitText?: string | null;
+  jobLocation?: string | null;
+  importantDates?: Array<{
+    label: string;
+    value: string;
+    parsedIso?: string | null;
+  }>;
+  importantLinks?: Array<{
+    label: string;
+    url: string;
+    isOfficial: boolean;
+  }>;
+  howToApplySteps?: string[];
+  tables?: Array<{
+    title: string;
+    headers: string[];
+    rows: string[][];
+  }>;
 }
 
 export interface GovtNoticeRevisionItem {

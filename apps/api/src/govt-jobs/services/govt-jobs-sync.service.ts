@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import type { Prisma } from "@trendinglines/database";
+import { Prisma } from "@trendinglines/database";
 import { PrismaService } from "../../prisma/prisma.service";
 import type {
   ConfiguredGovtSource,
@@ -17,6 +17,7 @@ import { PibAdapter } from "../adapters/pib.adapter";
 import { RrbAdapter } from "../adapters/rrb.adapter";
 import { SscAdapter } from "../adapters/ssc.adapter";
 import { UpscAdapter } from "../adapters/upsc.adapter";
+import { cleanEditorialSummary } from "../parsers/detail-page.parser";
 import { extractNoticeLinksFromHtml } from "../parsers/html.parser";
 import { parseRssOrAtomFeed } from "../parsers/rss.parser";
 import {
@@ -24,6 +25,7 @@ import {
   buildContentHash,
   buildNoticeSlug,
 } from "../utils/deduplication";
+import { enrichGovtNoticeRecord } from "../utils/notice-enrichment";
 import { safeFetchText } from "../utils/url-validator";
 import { GovtJobsClassificationService } from "./govt-jobs-classification.service";
 import { GovtJobsNotificationService } from "./govt-jobs-notification.service";
@@ -260,6 +262,24 @@ export class GovtJobsSyncService {
         }
       }
 
+      if (!options.fetchFn && (inserted > 0 || updated > 0)) {
+        const unenriched = await this.prisma.govtNotice.findMany({
+          where: {
+            sourceId: src.id,
+            extraMetadataJson: { equals: Prisma.DbNull },
+          },
+          orderBy: { publishedAt: "desc" },
+          take: 8,
+          select: { id: true },
+        });
+        for (const item of unenriched) {
+          await enrichGovtNoticeRecord(this.prisma, item.id, {
+            logger: this.logger,
+            timeoutMs: 5500,
+          }).catch(() => false);
+        }
+      }
+
       const durationMs = Date.now() - startMs;
       const finalStatus =
         failed > 0 && inserted + updated === 0 && fetched > 0
@@ -462,7 +482,9 @@ export class GovtJobsSyncService {
             notificationPdfUrl: raw.notificationPdfUrl ?? null,
             sourceName: source.name,
             sourceId: source.id,
-            summary: raw.description.slice(0, 1200) || null,
+            summary:
+              cleanEditorialSummary(raw.description) ??
+              (raw.description.slice(0, 600) || null),
             fieldEvidenceJson: verification.fieldEvidence as Prisma.InputJsonValue,
             sourceConfidence: verification.sourceConfidence,
             verificationStatus: verification.verificationStatus,
