@@ -383,163 +383,169 @@ export function GovtNoticeDetailClient() {
             )}
           </header>
 
-          {/* SECTION 1: IMPORTANT DATES + IMPORTANT NUMBERS & SALARY */}
-          <div className="grid gap-5 md:grid-cols-2">
-            {/* Important Dates Card */}
-            <section className="min-w-0 overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
-              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
-                <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
-                  <Calendar
-                    className="h-4 w-4 text-[var(--brand-crimson)]"
-                    aria-hidden="true"
-                  />
-                  Important Dates
-                </h2>
-                {deadline && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--brand-crimson)]">
-                    <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                    {deadline.label}
-                  </span>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    Start Date
-                  </p>
-                  <p className="mt-1 text-sm font-bold text-[var(--text-primary)]">
-                    {fmtDate(notice.applicationStartDate)}
-                  </p>
-                </div>
-
-                <div className="rounded-md border border-[var(--brand-crimson)]/40 bg-[var(--brand-crimson)]/5 p-3">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--brand-crimson)]">
-                    Last / End Date
-                  </p>
-                  <p className="mt-1 text-sm font-extrabold text-[var(--text-primary)]">
-                    {fmtDate(notice.lastDate)}
-                  </p>
-                </div>
-
-                <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    Exam Date
-                  </p>
-                  <p className="mt-1 text-sm font-bold text-[var(--text-primary)]">
-                    {fmtDate(notice.examDate)}
-                  </p>
-                </div>
-
-                <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    Result Date
-                  </p>
-                  <p className="mt-1 text-sm font-bold text-[var(--text-primary)]">
-                    {fmtDate(notice.resultDate)}
-                  </p>
-                </div>
-              </div>
-
-              {importantDates.length > 0 && (
-                <div className="border-t border-[var(--border-subtle)] pt-3 space-y-2">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    Schedule Milestones
-                  </p>
-                  <ul className="divide-y divide-[var(--border-subtle)] text-xs">
-                    {importantDates.slice(0, 8).map((row, idx) => (
-                      <li
-                        key={`${row.label}-${idx}`}
-                        className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3"
-                      >
-                        <span className="shrink-0 font-medium text-[var(--text-secondary)]">
-                          {row.label}
-                        </span>
-                        <span className="min-w-0 break-words font-bold text-[var(--text-primary)] sm:text-right">
-                          {row.value}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+          {/* SECTION 1: UNIFIED IMPORTANT NUMBERS, PAY, DATES & SCHEDULE MILESTONES CARD */}
+          <section className="overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+            {/* Header Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-6 py-4">
+              <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+                <Calendar
+                  className="h-4 w-4 text-[var(--brand-crimson)]"
+                  aria-hidden="true"
+                />
+                Important Numbers, Pay &amp; Dates
+              </h2>
+              {deadline && (
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--brand-crimson)]/30 bg-[var(--brand-crimson)]/10 px-2.5 py-1 text-[11px] font-bold text-[var(--brand-crimson)]">
+                  <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                  {deadline.label}
+                </span>
               )}
-            </section>
+            </div>
 
-            {/* Important Numbers & Salary Card */}
-            <section className="min-w-0 overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-4">
-              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
-                <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
-                  <BadgeIndianRupee
-                    className="h-4 w-4 text-[var(--brand-primary)]"
-                    aria-hidden="true"
-                  />
+            <div className="p-6 space-y-6">
+              {/* Band 1: Important Numbers & Pay */}
+              <div className="space-y-3">
+                <p className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                  <BadgeIndianRupee className="h-3.5 w-3.5 text-[var(--brand-primary)]" aria-hidden="true" />
                   Important Numbers &amp; Pay
-                </h2>
-              </div>
+                </p>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="min-w-0 rounded-md border border-[var(--border-subtle)] bg-[#0b192c] p-3.5 text-white">
-                  <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-300">
-                    <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    Number of Posts
-                  </p>
-                  <p className="mt-1 break-words font-serif text-xl font-bold leading-tight text-white">
-                    {vacanciesDisplay}
-                  </p>
-                  {notice.vacanciesText &&
-                    notice.vacanciesCount !== null && (
-                      <p className="mt-0.5 break-words text-[11px] text-slate-300">
-                        {notice.vacanciesText}
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                  <div className="flex flex-col justify-between rounded-md border border-[#0b192c] bg-[#0b192c] p-4 text-white">
+                    <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-300">
+                      <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      Number of Posts
+                    </p>
+                    <div className="mt-2">
+                      <p className="break-words font-serif text-2xl font-bold leading-tight text-white">
+                        {vacanciesDisplay}
                       </p>
-                    )}
+                      {notice.vacanciesText &&
+                        notice.vacanciesCount !== null && (
+                          <p className="mt-0.5 break-words text-xs text-slate-300">
+                            {notice.vacanciesText}
+                          </p>
+                        )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col justify-between rounded-md border border-emerald-500/35 bg-emerald-500/10 p-4">
+                    <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                      <BadgeIndianRupee className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      Salary / Pay Scale
+                    </p>
+                    <p className="mt-2 break-words text-base font-extrabold leading-snug text-[var(--text-primary)]">
+                      {salaryDisplay}
+                    </p>
+                  </div>
                 </div>
 
-                <div className="min-w-0 rounded-md border border-emerald-500/35 bg-emerald-500/10 p-3.5">
-                  <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-                    <BadgeIndianRupee className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    Salary / Pay Scale
-                  </p>
-                  <p className="mt-1 break-words text-sm font-extrabold leading-snug text-[var(--text-primary)]">
-                    {salaryDisplay}
-                  </p>
-                </div>
-              </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="min-w-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      Application Fee
+                    </p>
+                    <p className="mt-1 break-words text-xs font-bold leading-relaxed text-[var(--text-primary)]">
+                      {notice.applicationFee ||
+                        "As per authority rules"}
+                    </p>
+                  </div>
 
-              <div className="space-y-2.5 text-xs">
-                <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    Application Fee
-                  </p>
-                  <p className="mt-0.5 font-semibold text-[var(--text-primary)] leading-relaxed">
-                    {notice.applicationFee ||
-                      "As per authority rules (check official PDF)"}
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5">
+                  <div className="min-w-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-3">
                     <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      <MapPin className="h-3 w-3" aria-hidden="true" />
+                      <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
                       Job Location
                     </p>
-                    <p className="mt-0.5 font-bold text-[var(--text-primary)]">
+                    <p className="mt-1 break-words text-xs font-bold text-[var(--text-primary)]">
                       {meta?.jobLocation || notice.state || "All India"}
                     </p>
                   </div>
 
-                  <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5">
+                  <div className="min-w-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-3">
                     <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      <Briefcase className="h-3 w-3" aria-hidden="true" />
-                      Category
+                      <Briefcase className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      Employment Type
                     </p>
-                    <p className="mt-0.5 font-bold text-[var(--text-primary)]">
+                    <p className="mt-1 break-words text-xs font-bold text-[var(--text-primary)]">
                       {notice.employmentType || "Government"}
                     </p>
                   </div>
                 </div>
               </div>
-            </section>
-          </div>
+
+              {/* Band 2: Important Dates */}
+              <div className="border-t border-[var(--border-subtle)] pt-5 space-y-3">
+                <p className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                  <Calendar className="h-3.5 w-3.5 text-[var(--brand-crimson)]" aria-hidden="true" />
+                  Important Dates
+                </p>
+
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      Start Date
+                    </p>
+                    <p className="mt-1 text-sm font-bold text-[var(--text-primary)]">
+                      {fmtDate(notice.applicationStartDate)}
+                    </p>
+                  </div>
+
+                  <div className="rounded-md border border-[var(--brand-crimson)]/45 bg-[var(--brand-crimson)]/5 p-3.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--brand-crimson)]">
+                      Last / End Date
+                    </p>
+                    <p className="mt-1 text-sm font-extrabold text-[var(--text-primary)]">
+                      {fmtDate(notice.lastDate)}
+                    </p>
+                  </div>
+
+                  <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      Exam Date
+                    </p>
+                    <p className="mt-1 text-sm font-bold text-[var(--text-primary)]">
+                      {fmtDate(notice.examDate)}
+                    </p>
+                  </div>
+
+                  <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      Result Date
+                    </p>
+                    <p className="mt-1 text-sm font-bold text-[var(--text-primary)]">
+                      {fmtDate(notice.resultDate)}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Band 3: Schedule Milestones */}
+              {importantDates.length > 0 && (
+                <div className="border-t border-[var(--border-subtle)] pt-5 space-y-3">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-muted)]">
+                    Schedule Milestones
+                  </p>
+                  <div className="overflow-hidden rounded-md border border-[var(--border-subtle)]">
+                    <dl className="divide-y divide-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs">
+                      {importantDates.slice(0, 10).map((row, idx) => (
+                        <div
+                          key={`${row.label}-${idx}`}
+                          className="grid grid-cols-1 gap-1 px-4 py-2.5 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] sm:items-center sm:gap-4"
+                        >
+                          <dt className="min-w-0 break-words font-medium text-[var(--text-secondary)]">
+                            {row.label}
+                          </dt>
+                          <dd className="min-w-0 break-words font-bold text-[var(--text-primary)] sm:text-right">
+                            {row.value}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
 
           {/* SECTION 2: ELIGIBILITY CRITERIA */}
           <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
