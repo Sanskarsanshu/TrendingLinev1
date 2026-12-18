@@ -435,5 +435,35 @@ describe("Government Jobs Intelligence Platform", () => {
     expect(details.tables[0]!.rows.length).toBeGreaterThanOrEqual(2);
     expect(details.howToApplySteps).toHaveLength(2);
     expect(details.importantLinks.some((l) => l.isOfficial)).toBe(true);
+
+    // 4. Mixed overview+dates 2-column table keeps Pay/Fee/Qualification out of importantDates
+    const mixedHtml = `
+      <article>
+        <table>
+          <tr><td>Organization Name</td><td>NLC India Limited (NLCIL)</td></tr>
+          <tr><td>Post Name</td><td>DGM, Executive Engineer, Deputy Manager</td></tr>
+          <tr><td>Total Vacancies</td><td>145</td></tr>
+          <tr><td>Age Limit</td><td>Post-wise (as on 01.11.2026)</td></tr>
+          <tr><td>Pay Scale / CTC</td><td>Rs. 14.50 Lakh - Rs. 29.02 Lakh (Approx. CTC)</td></tr>
+          <tr><td>Educational Qualification</td><td>B.E./B.Tech / M.Sc. / Degree + Relevant Experience</td></tr>
+          <tr><td>Application Fee</td><td>Rs. 854 (Gen/OBC/EWS) | Rs. 354 (SC/ST/ESM/PH)</td></tr>
+          <tr><td>Selection Process</td><td>CBT + Personal Interview</td></tr>
+          <tr><td>Opening Date</td><td>20 Nov 2026</td></tr>
+          <tr><td>Last Date</td><td>19 Dec 2026</td></tr>
+        </table>
+      </article>
+    `;
+    const mixedDetails = extractStructuredNoticeDetails(
+      mixedHtml,
+      "https://www.indgovtjobs.in/nlcil.html",
+    );
+    expect(mixedDetails.salaryText).toContain("14.50 Lakh");
+    expect(mixedDetails.applicationFee).toContain("854");
+    expect(mixedDetails.qualification).toContain("B.E./B.Tech");
+    expect(mixedDetails.selectionProcess).toContain("CBT");
+    expect(mixedDetails.importantDates.map((d) => d.label)).toEqual([
+      "Opening Date",
+      "Last Date",
+    ]);
   });
 });

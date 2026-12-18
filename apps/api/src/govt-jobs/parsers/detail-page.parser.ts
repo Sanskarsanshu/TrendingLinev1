@@ -96,20 +96,17 @@ export function extractStructuredNoticeDetails(
     if (matrix.length === 0) continue;
 
     const headerRow = matrix[0]!.map((h) => h.toLowerCase());
-    const isKeyValTable =
-      matrix.every((r) => r.length === 2) &&
-      (/particular|organisation|organization|post|vacanc|event|date|link/i.test(
-        matrix.map((r) => r[0]).join(" "),
-      ) ||
-        matrix.length <= 12);
+    const isTwoCol = matrix.every((r) => r.length === 2);
+
+    const SPEC_ROW_RE =
+      /organi[sz]ation|board|authority|post\s*(?:name|\(s\)|title)?|total\s*vacanc|vacancies|no\.\s*of\s*posts|salary|pay\s*(?:scale|level|matrix)?|ctc|stipend|emolument|qualification|eligibilit|age\s*limit|application\s*fee|exam\s*fee|\bfee\b|selection\s*process|mode\s*of\s*selection|location|place\s*of\s*posting|advt|advertisement/i;
+    const DATE_ROW_RE =
+      /opening\s*date|closing\s*date|last\s*date|start\s*date|end\s*date|exam\s*date|result\s*date|admit\s*card|interview\s*date|merit\s*list|date\s*of\s*(?:publication|advt|exam|interview|notification)|commencement|apply\s*(?:from|by|before)|important\s*dates/i;
 
     const isDatesTable =
-      headerRow[0]?.includes("event") ||
-      matrix.some((r) =>
-        /opening\s*date|closing\s*date|last\s*date|start\s*date|exam\s*date|result\s*date|date\s*of\s*(?:publication|advt)/i.test(
-          r[0] ?? "",
-        ),
-      );
+      !isTwoCol &&
+      (headerRow[0]?.includes("event") ||
+        matrix.some((r) => DATE_ROW_RE.test(r[0] ?? "")));
 
     const isLinksTable =
       headerRow[0]?.includes("link") ||
@@ -151,11 +148,53 @@ export function extractStructuredNoticeDetails(
       continue;
     }
 
+    // For 2-column summary/dates tables, classify each row individually so Pay/Fee/Qualification
+    // never leak into Important Dates even when both sit inside the same table.
+    if (isTwoCol && (headerRow[0]?.includes("event") || matrix.some((r) => SPEC_ROW_RE.test(r[0] ?? "") || DATE_ROW_RE.test(r[0] ?? "")))) {
+      let absorbedAny = false;
+      for (const row of matrix) {
+        const rawKey = (row[0] ?? "").trim();
+        const rawVal = (row[1] ?? "").trim();
+        if (!rawKey || !rawVal) continue;
+        if (/^(particulars?|details?|overview|summary|event|important\s*dates?)$/i.test(rawKey)) {
+          absorbedAny = true;
+          continue;
+        }
+        if (SPEC_ROW_RE.test(rawKey)) {
+          if (!/^(?:not\s*mentioned|not\s*specified|n\/?a|tba|soon|to\s*be\s*announced|check\s*notification|-+)[.\s]*$/i.test(rawVal)) {
+            specs.set(rawKey.toLowerCase(), rawVal);
+          }
+          absorbedAny = true;
+          continue;
+        }
+        const parsed = parseFlexibleDate(rawVal);
+        if (DATE_ROW_RE.test(rawKey) || parsed !== null) {
+          const label = rawKey.slice(0, 90);
+          const value = rawVal.slice(0, 140);
+          if (!importantDates.some((d) => d.label.toLowerCase() === label.toLowerCase())) {
+            importantDates.push({
+              label,
+              value,
+              parsedIso: parsed ? parsed.toISOString() : null,
+            });
+          }
+          absorbedAny = true;
+        }
+      }
+      if (absorbedAny) {
+        continue;
+      }
+    }
+
     if (isDatesTable) {
       for (const row of matrix) {
         if (/^(event|particulars|important dates?)$/i.test(row[0] ?? "")) continue;
         const label = row[0]!.slice(0, 90);
         const value = row[1]!.slice(0, 140);
+        if (SPEC_ROW_RE.test(label)) {
+          specs.set(label.toLowerCase(), value);
+          continue;
+        }
         const parsed = parseFlexibleDate(value);
         if (!importantDates.some((d) => d.label.toLowerCase() === label.toLowerCase())) {
           importantDates.push({
@@ -166,24 +205,6 @@ export function extractStructuredNoticeDetails(
         }
       }
       continue;
-    }
-
-    if (isKeyValTable) {
-      let absorbedAnySpec = false;
-      for (const [k, v] of matrix) {
-        if (/^(particulars?|details?|overview|summary)$/i.test(k ?? "")) continue;
-        if (
-          /organi[sz]ation|post|vacanc|salary|pay|stipend|emolument|qualification|eligibilit|age\s*limit|fee|selection|location|advt|advertisement/i.test(
-            k ?? "",
-          )
-        ) {
-          specs.set(k!.toLowerCase(), v!);
-          absorbedAnySpec = true;
-        }
-      }
-      if (absorbedAnySpec) {
-        continue;
-      }
     }
 
     // Otherwise preserve as clean Post / Unit / Vacancy breakdown table!
@@ -206,7 +227,7 @@ export function extractStructuredNoticeDetails(
     /^(?:organi[sz]ation(?:\s*name)?|post\s*(?:name|\(s\))?|total\s*vacanc(?:y|ies)|vacancies|no\.\s*of\s*posts|salary|pay\s*scale|pay\s*level|pay|stipend|emoluments|educational?\s*qualification|qualification|eligibility(?:\s*criteria)?|age\s*limit|application\s*fee|exam\s*fee|fee|selection\s*process|mode\s*of\s*selection|job\s*location|place(?:\s*of\s*posting)?|start\s*date|last\s*date)$/i;
 
   const isPlaceholderValue = (val: string) =>
-    /^(?:not\s*mentioned|not\s*specified|n\/?a|tba|soon|to\s*be\s*announced|check\s*notification|-+)$/i.test(
+    /^(?:not\s*mentioned|not\s*specified|n\/?a|tba|soon|to\s*be\s*announced|check\s*notification|-+)[.\s]*$/i.test(
       val.trim(),
     );
 
@@ -298,7 +319,7 @@ export function extractStructuredNoticeDetails(
   const organization = getSpec(/organi[sz]ation|board|authority|department/i);
   const postName = getSpec(/post\s*name|post\(s\)|position/i);
   const advertisementNumber = getSpec(/advt|advertisement\s*no/i);
-  const salaryText = getSpec(/salary|pay\s*scale|pay\b|stipend|emoluments|pay\s*level/i);
+  const salaryText = getSpec(/salary|pay\s*(?:scale|level|matrix)?|ctc|\bpay\b|stipend|emoluments/i);
   const rawVacancies = getSpec(/total\s*vacanc|vacancies|no\.\s*of\s*posts/i);
   const vacNumMatch = rawVacancies?.match(/\d[\d,]*/);
   const vacanciesCount = vacNumMatch ? Number(vacNumMatch[0].replace(/,/g, "")) : null;
