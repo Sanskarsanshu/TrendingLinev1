@@ -15,6 +15,7 @@ import {
   Clock,
   ExternalLink,
   FileText,
+  Landmark,
   LayoutGrid,
   LogOut,
   MessageSquareWarning,
@@ -56,6 +57,7 @@ type StudioSection =
   | "overview"
   | "articles"
   | "compose"
+  | "govt-jobs"
   | "comments"
   | "settings"
   | "profile";
@@ -67,6 +69,7 @@ const SECTION_ROUTES: Record<StudioSection, string> = {
   overview: "/editor/dashboard",
   articles: "/editor/articles",
   compose: "/editor/articles/new",
+  "govt-jobs": "/editor/govt-jobs",
   comments: "/editor/comments",
   settings: "/editor/settings",
   profile: "/editor/profile",
@@ -76,6 +79,7 @@ const SECTION_TITLES: Record<StudioSection, string> = {
   overview: "Editorial Overview",
   articles: "Articles & Pipeline",
   compose: "Compose Article",
+  "govt-jobs": "Govt Jobs Verification",
   comments: "Comment Moderation",
   settings: "Studio Settings",
   profile: "Editor Profile",
@@ -113,6 +117,7 @@ function StudioMark({ className = "" }: { className?: string }) {
 function resolveSection(pathname: string): StudioSection {
   if (pathname.startsWith("/editor/articles/new")) return "compose";
   if (pathname.startsWith("/editor/articles")) return "articles";
+  if (pathname.startsWith("/editor/govt-jobs")) return "govt-jobs";
   if (pathname.startsWith("/editor/comments")) return "comments";
   if (pathname.startsWith("/editor/settings")) return "settings";
   if (pathname.startsWith("/editor/profile")) return "profile";
@@ -355,6 +360,7 @@ export function EditorShell({ children }: { children: React.ReactNode }) {
     { id: "overview", label: "Overview" },
     { id: "articles", label: "Articles", count: openQueueCount },
     { id: "compose", label: "Compose" },
+    { id: "govt-jobs", label: "Govt Jobs" },
     { id: "comments", label: "Comments", count: pendingCommentsCount },
     { id: "settings", label: "Settings" },
     { id: "profile", label: "Profile" },
@@ -408,6 +414,13 @@ export function EditorShell({ children }: { children: React.ReactNode }) {
       icon: PenSquare,
       href: "/editor/articles/new",
       active: activeSection === "compose",
+    },
+    {
+      id: "govt-jobs",
+      label: "Govt Jobs Verification",
+      icon: Landmark,
+      href: "/editor/govt-jobs",
+      active: activeSection === "govt-jobs",
     },
     {
       id: "comments",

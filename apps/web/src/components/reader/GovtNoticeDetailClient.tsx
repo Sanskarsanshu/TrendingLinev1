@@ -1,0 +1,465 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Bell,
+  Calendar,
+  Check,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  FileText,
+  History,
+  ShieldAlert,
+  ShieldCheck,
+} from "lucide-react";
+import { useAuth } from "@/components/shared/AuthProvider";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import {
+  apiClient,
+  type GovtNoticeDetailResponse,
+} from "@/lib/api-client";
+
+function fmtDate(iso?: string | null) {
+  if (!iso) return "Not announced";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Not announced";
+  return d.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+export function GovtNoticeDetailClient() {
+  const params = useParams<{ slug: string }>();
+  const slug = params?.slug ?? "";
+  const { isAuthenticated } = useAuth();
+  const [data, setData] = React.useState<GovtNoticeDetailResponse | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [subscribed, setSubscribed] = React.useState(false);
+  const [copied, setCopied] = React.useState(false);
+  const [shareUrl, setShareUrl] = React.useState("");
+  const [feedback, setFeedback] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (typeof window !== "undefined") {
+      setShareUrl(window.location.href);
+    }
+    if (!slug) return;
+    setLoading(true);
+    apiClient.govtJobs
+      .getBySlug(slug)
+      .then((res) => setData(res))
+      .catch(() => setData(null))
+      .finally(() => setLoading(false));
+  }, [slug]);
+
+  const notice = data?.notice;
+
+  React.useEffect(() => {
+    if (!isAuthenticated || !notice) return;
+    apiClient.govtJobs
+      .listSubscriptions()
+      .then((subs) => {
+        setSubscribed(
+          subs.some(
+            (s) =>
+              (s.scopeType === "NOTICE" && s.scopeValue === notice.id) ||
+              (s.scopeType === "DEPARTMENT" &&
+                s.scopeValue === notice.department),
+          ),
+        );
+      })
+      .catch(() => undefined);
+  }, [isAuthenticated, notice]);
+
+  const toggleFollowNotice = async () => {
+    if (!notice) return;
+    if (!isAuthenticated) {
+      setFeedback("Sign in to follow official updates & deadline extensions.");
+      return;
+    }
+    const next = !subscribed;
+    setSubscribed(next);
+    try {
+      await apiClient.govtJobs.updateSubscription({
+        scopeType: "NOTICE",
+        scopeValue: notice.id,
+        subscribed: next,
+      });
+      setFeedback(
+        next
+          ? "Subscribed to date changes, admit cards & results for this recruitment."
+          : "Unsubscribed from alerts for this notice.",
+      );
+    } catch {
+      setSubscribed(!next);
+    }
+  };
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-5xl px-4 py-12 text-sm text-[var(--text-muted)]">
+        Loading official recruitment dossier...
+      </div>
+    );
+  }
+
+  if (!notice) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-12 space-y-4">
+        <p className="text-lg font-bold text-[var(--text-primary)]">
+          Recruitment notice not found
+        </p>
+        <Link
+          href="/categories/government-jobs"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--brand-primary)] hover:underline"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          Back to Government Jobs Hub
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
+      <nav
+        aria-label="Breadcrumb"
+        className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border-subtle)] pb-3 text-xs font-medium text-[var(--text-muted)]"
+      >
+        <Link href="/" className="hover:text-[var(--brand-primary)]">
+          Home
+        </Link>
+        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+        <Link
+          href="/categories/government-jobs"
+          className="font-bold text-[var(--brand-crimson)] hover:underline"
+        >
+          Government Jobs
+        </Link>
+        <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+        <span className="truncate max-w-md text-[var(--text-secondary)]">
+          {notice.title}
+        </span>
+      </nav>
+
+      {/* Verification Status Banner */}
+      {notice.verificationStatus === "OFFICIALLY_VERIFIED" ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-900 dark:text-emerald-200">
+          <span className="inline-flex items-center gap-2 font-bold">
+            <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Officially Verified Notice — Evidence matched against{" "}
+            {notice.source?.name ?? notice.sourceName}
+          </span>
+          {notice.officialUrl && (
+            <a
+              href={notice.officialUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 font-bold underline"
+            >
+              Verify on Official Portal
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+            </a>
+          )}
+        </div>
+      ) : notice.verificationStatus === "WITHDRAWN" ? (
+        <div className="flex items-center gap-2 rounded-md border border-red-500/40 bg-red-500/10 px-4 py-3 text-xs font-bold text-red-800 dark:text-red-200">
+          <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+          Notice Withdrawn / Cancelled by issuing authority.
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
+          <span className="inline-flex items-center gap-2 font-semibold">
+            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Discovered from {notice.sourceName} ({notice.verificationStatus.replace(/_/g, " ")}). Cross-check official notification before applying.
+          </span>
+        </div>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* Main Dossier */}
+        <div className="lg:col-span-8 space-y-6">
+          <header className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="crimson">{notice.type.replace(/_/g, " ")}</Badge>
+              <Badge tone="navy">{notice.department}</Badge>
+              {notice.state && <Badge tone="neutral">{notice.state}</Badge>}
+              {notice.advertisementNumber && (
+                <Badge tone="teal">Advt: {notice.advertisementNumber}</Badge>
+              )}
+            </div>
+
+            <h1 className="font-serif text-2xl sm:text-3xl font-bold leading-snug text-[var(--text-primary)]">
+              {notice.title}
+            </h1>
+            <p className="text-xs text-[var(--text-muted)]">
+              Authority: <strong className="text-[var(--text-primary)]">{notice.organization}</strong> · Published{" "}
+              {fmtDate(notice.publishedAt)} · Revision v{notice.currentRevision}
+            </p>
+
+            {notice.summary && (
+              <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+                {notice.summary}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2 pt-2">
+              <Button
+                variant={subscribed ? "outline" : "crimson"}
+                size="sm"
+                iconLeft={subscribed ? <Check /> : <Bell />}
+                onClick={() => void toggleFollowNotice()}
+              >
+                {subscribed ? "Tracking Updates" : "Track This Exam"}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                iconLeft={copied ? <Check /> : <Copy />}
+                onClick={() => void handleCopy()}
+              >
+                {copied ? "Copied" : "Copy Link"}
+              </Button>
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(
+                  `${notice.title}\n${shareUrl}`,
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <Button variant="outline" size="sm">
+                  WhatsApp
+                </Button>
+              </a>
+            </div>
+
+            {feedback && (
+              <p className="text-xs font-medium text-[var(--brand-primary)]">
+                {feedback}
+              </p>
+            )}
+          </header>
+
+          {/* Key Dates & Vacancy Details Table */}
+          <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
+            <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+              <Calendar className="h-4 w-4 text-[var(--brand-crimson)]" aria-hidden="true" />
+              Important Dates &amp; Eligibility
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {[
+                ["Vacancies", notice.vacanciesText || "Refer to official notice"],
+                ["Qualification", notice.qualification || "Refer to official PDF"],
+                ["Application Opening", fmtDate(notice.applicationStartDate)],
+                ["Last Date to Apply", fmtDate(notice.lastDate)],
+                ["Exam Date", fmtDate(notice.examDate)],
+                ["Result Date", fmtDate(notice.resultDate)],
+                ["Application Fee", notice.applicationFee || "As per authority rules"],
+                [
+                  "Age Limit",
+                  notice.ageLimitMin || notice.ageLimitMax
+                    ? `${notice.ageLimitMin ?? "Min"} - ${notice.ageLimitMax ?? "Max"} yrs`
+                    : "As per official notification",
+                ],
+              ].map(([label, val]) => (
+                <div
+                  key={label}
+                  className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5"
+                >
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    {label}
+                  </p>
+                  <p className="mt-0.5 text-sm font-bold text-[var(--text-primary)]">
+                    {val}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            {notice.selectionProcess && (
+              <div className="pt-2">
+                <p className="text-xs font-bold text-[var(--text-primary)]">
+                  Selection Process
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  {notice.selectionProcess}
+                </p>
+              </div>
+            )}
+          </section>
+
+          {/* Revision History */}
+          <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-3">
+            <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+              <History className="h-4 w-4 text-[var(--brand-primary)]" aria-hidden="true" />
+              Notice Revision &amp; Correction Log
+            </h2>
+            {data.notice.revisions.length === 0 ? (
+              <p className="text-xs text-[var(--text-muted)]">
+                Initial published revision (v{notice.currentRevision}) — no corrections detected yet.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {data.notice.revisions.map((rev) => (
+                  <div
+                    key={rev.id}
+                    className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-xs space-y-1"
+                  >
+                    <div className="flex items-center justify-between font-bold">
+                      <span>Revision v{rev.revisionNumber}</span>
+                      <span className="text-[var(--text-muted)]">
+                        {new Date(rev.detectedAt).toLocaleString()}
+                      </span>
+                    </div>
+                    <p className="text-[var(--text-secondary)]">{rev.changeSummary}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Right Action Links & Related Notices */}
+        <aside className="lg:col-span-4 space-y-5">
+          <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+              Official Actions &amp; Documents
+            </h3>
+            <div className="flex flex-col gap-2">
+              {notice.applyUrl && (
+                <a href={notice.applyUrl} target="_blank" rel="noopener noreferrer">
+                  <Button
+                    variant="crimson"
+                    className="w-full"
+                    iconRight={<ExternalLink />}
+                  >
+                    Apply / Visit Portal
+                  </Button>
+                </a>
+              )}
+              {notice.notificationPdfUrl && (
+                <a
+                  href={notice.notificationPdfUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <Button
+                    variant="outline"
+                    className="w-full"
+                    iconLeft={<FileText />}
+                  >
+                    Official Notification PDF
+                  </Button>
+                </a>
+              )}
+              {notice.resultUrl && (
+                <a href={notice.resultUrl} target="_blank" rel="noopener noreferrer">
+                  <Button
+                    variant="primary"
+                    className="w-full"
+                    iconRight={<ExternalLink />}
+                  >
+                    Check Official Result
+                  </Button>
+                </a>
+              )}
+              {notice.admitCardUrl && (
+                <a
+                  href={notice.admitCardUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <Button
+                    variant="outline"
+                    className="w-full"
+                    iconRight={<ExternalLink />}
+                  >
+                    Download Admit Card
+                  </Button>
+                </a>
+              )}
+              {notice.answerKeyUrl && (
+                <a
+                  href={notice.answerKeyUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <Button
+                    variant="outline"
+                    className="w-full"
+                    iconRight={<ExternalLink />}
+                  >
+                    View Answer Key
+                  </Button>
+                </a>
+              )}
+            </div>
+          </div>
+
+          {data.notice.sourceItems.length > 0 && (
+            <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-2.5">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+                Source Evidence ({data.notice.sourceItems.length})
+              </h3>
+              {data.notice.sourceItems.map((si) => (
+                <div
+                  key={si.id}
+                  className="border-t border-[var(--border-subtle)] pt-2 first:border-t-0 first:pt-0 text-xs"
+                >
+                  <p className="font-semibold text-[var(--text-primary)]">
+                    {si.source.name}
+                  </p>
+                  <a
+                    href={si.resolvedOfficialUrl ?? si.rawUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[11px] text-[var(--brand-primary)] hover:underline break-all"
+                  >
+                    {si.resolvedOfficialUrl ?? si.rawUrl}
+                  </a>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {data.related.length > 0 && (
+            <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+                More from {notice.department}
+              </h3>
+              <div className="divide-y divide-[var(--border-subtle)]">
+                {data.related.map((r) => (
+                  <Link
+                    key={r.id}
+                    href={`/govt-jobs/${r.slug}`}
+                    className="block py-2.5 first:pt-0 last:pb-0 text-xs font-semibold text-[var(--text-primary)] hover:text-[var(--brand-primary)]"
+                  >
+                    {r.title}
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+}

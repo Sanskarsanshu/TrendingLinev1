@@ -13,6 +13,7 @@ import { RolesGuard } from "./common/guards/roles.guard";
 import { ContentModule } from "./content/content.module";
 import { HealthController } from "./health/health.controller";
 import { EmailModule } from "./email/email.module";
+import { GovtJobsModule } from "./govt-jobs/govt-jobs.module";
 import { MediaModule } from "./media/media.module";
 import { NotificationsModule } from "./notifications/notifications.module";
 import { PrismaModule } from "./prisma/prisma.module";
@@ -29,6 +30,7 @@ import { WorkersModule } from "./workers/workers.module";
     ContentModule,
     CommentsModule,
     NotificationsModule,
+    GovtJobsModule,
     ReaderModule,
     EditorModule,
     AdsModule,

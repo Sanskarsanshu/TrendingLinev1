@@ -13,6 +13,7 @@ import {
   Eye,
 } from "lucide-react";
 import { EditorialImage } from "@/components/reader/EditorialImage";
+import { GovtJobsHubClient } from "@/components/reader/GovtJobsHubClient";
 import { AdSlot } from "@/components/shared/AdSlot";
 import { useAuth } from "@/components/shared/AuthProvider";
 import { Badge } from "@/components/ui/Badge";
@@ -119,6 +120,10 @@ export function CategoryPageClient() {
   const category = categoryMeta;
   const leadStory = displayArticles[0];
   const gridStories = displayArticles.slice(1);
+
+  if (slug === "government-jobs") {
+    return <GovtJobsHubClient editorialArticles={displayArticles} />;
+  }
 
   return (
     <div className="mx-auto max-w-7xl space-y-8 px-4 py-6 sm:px-6">

@@ -46,6 +46,7 @@ export default function ReaderAccountPage() {
     "business",
   ]);
   const [emailCats, setEmailCats] = React.useState<string[]>(["technology"]);
+  const [govtAlertScopes, setGovtAlertScopes] = React.useState<string[]>([]);
   const [followedCreators, setFollowedCreators] = React.useState<string[]>([
     "cr-sanskar",
   ]);
@@ -98,6 +99,15 @@ export default function ReaderAccountPage() {
     apiClient.reader
       .getInterests()
       .then((items) => setSelectedInterests(items.map((i) => i.category.slug)))
+      .catch(() => undefined);
+
+    apiClient.govtJobs
+      .listSubscriptions()
+      .then((subs) =>
+        setGovtAlertScopes(
+          subs.map((s) => (s.scopeType === "ALL" ? "ALL" : s.scopeValue)),
+        ),
+      )
       .catch(() => undefined);
 
     apiClient.reader
@@ -482,6 +492,46 @@ export default function ReaderAccountPage() {
                   </p>
                 </button>
               ))}
+            </div>
+
+            <div className="border-t border-[var(--border-subtle)] pt-4 space-y-2.5">
+              <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                Government Job &amp; Exam Board Alerts
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {["ALL", "UPSC", "SSC", "Railway", "Banking", "NTA", "Defence", "State PSC"].map(
+                  (dept) => {
+                    const active = govtAlertScopes.includes(dept);
+                    return (
+                      <button
+                        key={dept}
+                        type="button"
+                        onClick={async () => {
+                          if (!isAuthenticated) return;
+                          const next = !active;
+                          setGovtAlertScopes((prev) =>
+                            next ? [...prev, dept] : prev.filter((d) => d !== dept),
+                          );
+                          await apiClient.govtJobs
+                            .updateSubscription({
+                              scopeType: dept === "ALL" ? "ALL" : "DEPARTMENT",
+                              scopeValue: dept,
+                              subscribed: next,
+                            })
+                            .catch(() => undefined);
+                        }}
+                        className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          active
+                            ? "bg-[var(--brand-crimson)] text-white"
+                            : "border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {dept === "ALL" ? "All Govt Jobs" : dept}
+                      </button>
+                    );
+                  },
+                )}
+              </div>
             </div>
           </div>
         </section>

@@ -2,10 +2,13 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
   type OnModuleDestroy,
   type OnModuleInit,
 } from "@nestjs/common";
 import { loadEnv } from "../config/env";
+import { GovtJobsNotificationService } from "../govt-jobs/services/govt-jobs-notification.service";
+import { GovtJobsSyncService } from "../govt-jobs/services/govt-jobs-sync.service";
 import {
   NotificationsService,
   signUnsubscribeToken,
@@ -21,6 +24,7 @@ export class BackgroundWorkerService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(BackgroundWorkerService.name);
   private schedulerTimer: NodeJS.Timeout | null = null;
   private outboxTimer: NodeJS.Timeout | null = null;
+  private govtJobsTimer: NodeJS.Timeout | null = null;
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
@@ -28,6 +32,12 @@ export class BackgroundWorkerService implements OnModuleInit, OnModuleDestroy {
     private readonly notificationsService: NotificationsService,
     @Inject(EmailTransportService)
     private readonly emailTransport: EmailTransportService,
+    @Optional()
+    @Inject(GovtJobsSyncService)
+    private readonly govtJobsSync?: GovtJobsSyncService,
+    @Optional()
+    @Inject(GovtJobsNotificationService)
+    private readonly govtJobsNotifier?: GovtJobsNotificationService,
   ) {}
 
   onModuleInit(): void {
@@ -55,6 +65,24 @@ export class BackgroundWorkerService implements OnModuleInit, OnModuleDestroy {
         });
     }, 15_000);
     this.outboxTimer.unref();
+
+    // Sync due Government Jobs / Result sources & monitor deadlines every 5 min
+    if (this.govtJobsSync || this.govtJobsNotifier) {
+      this.govtJobsTimer = setInterval(() => {
+        void (async () => {
+          await this.govtJobsSync?.syncAllSources({
+            triggeredBy: "SCHEDULED",
+            onlyDue: true,
+          });
+          await this.govtJobsNotifier?.monitorUpcomingDeadlines();
+        })().catch((err) => {
+          this.logger.warn(
+            `Govt jobs worker tick failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        });
+      }, 5 * 60_000);
+      this.govtJobsTimer.unref();
+    }
   }
 
   onModuleDestroy(): void {
@@ -65,6 +93,10 @@ export class BackgroundWorkerService implements OnModuleInit, OnModuleDestroy {
     if (this.outboxTimer) {
       clearInterval(this.outboxTimer);
       this.outboxTimer = null;
+    }
+    if (this.govtJobsTimer) {
+      clearInterval(this.govtJobsTimer);
+      this.govtJobsTimer = null;
     }
   }
 

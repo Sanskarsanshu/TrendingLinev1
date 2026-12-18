@@ -66,5 +66,28 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.9,
   }));
 
-  return [...staticEntries, ...categoryEntries, ...articleEntries];
+  let govtEntries: MetadataRoute.Sitemap = [];
+  try {
+    const apiBase = (
+      process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1"
+    ).replace(/\/+$/, "");
+    const res = await fetch(`${apiBase}/govt-jobs?limit=50`, {
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const json = (await res.json()) as {
+        data?: Array<{ slug: string; updatedAt?: string; publishedAt?: string }>;
+      };
+      govtEntries = (json.data ?? []).map((n) => ({
+        url: absoluteUrl(`/govt-jobs/${n.slug}`),
+        lastModified: new Date(n.updatedAt ?? n.publishedAt ?? now.toISOString()),
+        changeFrequency: "hourly" as const,
+        priority: 0.85,
+      }));
+    }
+  } catch {
+    govtEntries = [];
+  }
+
+  return [...staticEntries, ...categoryEntries, ...articleEntries, ...govtEntries];
 }

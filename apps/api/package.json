@@ -18,6 +18,7 @@
     "@node-rs/argon2": "^2.0.2",
     "@trendinglines/database": "workspace:*",
     "@trendinglines/shared-types": "workspace:*",
+    "cheerio": "^1.2.0",
     "cookie-parser": "^1.4.7",
     "dotenv": "^16.5.0",
     "helmet": "^8.1.0",

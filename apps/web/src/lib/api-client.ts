@@ -4,6 +4,11 @@ import type {
   ApiErrorResponse,
   ApiSuccessResponse,
   EditorPermissionKey,
+  GovtNoticeType,
+  GovtPublicationStatus,
+  GovtSourceType,
+  GovtSyncStatus,
+  GovtVerificationStatus,
   PaginationMeta,
   UserRole,
 } from "@trendinglines/shared-types";
@@ -1197,4 +1202,366 @@ export const apiClient = {
       });
     },
   },
+
+  govtJobs: {
+    getBoard: async () =>
+      (
+        await rawFetch<GovtBoardResponse>("/govt-jobs/board", {
+          skipAuthRefresh: true,
+        })
+      ).data,
+    list: (params?: {
+      page?: number;
+      limit?: number;
+      type?: string;
+      department?: string;
+      state?: string;
+      verificationStatus?: string;
+      closingSoon?: boolean;
+      q?: string;
+    }) => {
+      const qs = new URLSearchParams();
+      if (params?.page) qs.set("page", String(params.page));
+      if (params?.limit) qs.set("limit", String(params.limit));
+      if (params?.type) qs.set("type", params.type);
+      if (params?.department) qs.set("department", params.department);
+      if (params?.state) qs.set("state", params.state);
+      if (params?.verificationStatus)
+        qs.set("verificationStatus", params.verificationStatus);
+      if (params?.closingSoon) qs.set("closingSoon", "true");
+      if (params?.q) qs.set("q", params.q);
+      return rawFetch<GovtNoticeItem[]>(
+        `/govt-jobs${qs.toString() ? `?${qs.toString()}` : ""}`,
+        { skipAuthRefresh: true },
+      );
+    },
+    getBySlug: async (slug: string) =>
+      (
+        await rawFetch<GovtNoticeDetailResponse>(
+          `/govt-jobs/${encodeURIComponent(slug)}`,
+          { skipAuthRefresh: true },
+        )
+      ).data,
+    getCalendar: async (params?: { department?: string; state?: string }) => {
+      const qs = new URLSearchParams();
+      if (params?.department) qs.set("department", params.department);
+      if (params?.state) qs.set("state", params.state);
+      return (
+        await rawFetch<GovtExamEventItem[]>(
+          `/govt-jobs/calendar${qs.toString() ? `?${qs.toString()}` : ""}`,
+          { skipAuthRefresh: true },
+        )
+      ).data;
+    },
+    getSources: async () =>
+      (
+        await rawFetch<GovtSourceItemDto[]>("/govt-jobs/sources", {
+          skipAuthRefresh: true,
+        })
+      ).data,
+    listSubscriptions: async () =>
+      (await rawFetch<GovtSubscriptionItem[]>("/govt-jobs/subscriptions")).data,
+    updateSubscription: async (payload: {
+      scopeType: "ALL" | "DEPARTMENT" | "STATE" | "NOTICE";
+      scopeValue: string;
+      subscribed: boolean;
+    }) =>
+      (
+        await rawFetch<unknown>("/govt-jobs/subscriptions", {
+          method: "POST",
+          body: payload,
+        })
+      ).data,
+  },
+
+  adminGovtJobs: {
+    getOverview: async () =>
+      (await rawFetch<GovtAdminOverview>("/admin/govt-jobs/overview")).data,
+    listSources: async () =>
+      (await rawFetch<GovtSourceItemDto[]>("/admin/govt-jobs/sources")).data,
+    createSource: async (payload: Record<string, unknown>) =>
+      (
+        await rawFetch<GovtSourceItemDto>("/admin/govt-jobs/sources", {
+          method: "POST",
+          body: payload,
+        })
+      ).data,
+    updateSource: async (id: string, payload: Record<string, unknown>) =>
+      (
+        await rawFetch<GovtSourceItemDto>(`/admin/govt-jobs/sources/${id}`, {
+          method: "PATCH",
+          body: payload,
+        })
+      ).data,
+    triggerSync: async (force = false) =>
+      (
+        await rawFetch<{
+          totalSources: number;
+          results: GovtSourceSyncOutcomeDto[];
+        }>(`/admin/govt-jobs/sync${force ? "?force=true" : ""}`, {
+          method: "POST",
+        })
+      ).data,
+    triggerSourceSync: async (id: string) =>
+      (
+        await rawFetch<GovtSourceSyncOutcomeDto>(
+          `/admin/govt-jobs/sources/${id}/sync`,
+          { method: "POST" },
+        )
+      ).data,
+    listSyncRuns: async (limit = 25) =>
+      (
+        await rawFetch<GovtSyncRunItem[]>(
+          `/admin/govt-jobs/sync-runs?limit=${limit}`,
+        )
+      ).data,
+    listRawItems: async (limit = 30) =>
+      (
+        await rawFetch<GovtRawDiscoveryItem[]>(
+          `/admin/govt-jobs/raw-items?limit=${limit}`,
+        )
+      ).data,
+    createNotice: async (payload: Record<string, unknown>) =>
+      (
+        await rawFetch<GovtNoticeItem>("/admin/govt-jobs", {
+          method: "POST",
+          body: payload,
+        })
+      ).data,
+    updateNotice: async (id: string, payload: Record<string, unknown>) =>
+      (
+        await rawFetch<GovtNoticeItem>(`/admin/govt-jobs/${id}`, {
+          method: "PATCH",
+          body: payload,
+        })
+      ).data,
+    verifyNotice: async (
+      id: string,
+      payload: {
+        verificationStatus:
+          | "OFFICIALLY_VERIFIED"
+          | "CORRECTED"
+          | "WITHDRAWN"
+          | "PENDING_VERIFICATION";
+        officialUrl?: string;
+        vacanciesCount?: number | null;
+        lastDate?: string | null;
+        notes?: string;
+      },
+    ) =>
+      (
+        await rawFetch<GovtNoticeItem>(`/admin/govt-jobs/${id}/verify`, {
+          method: "POST",
+          body: payload,
+        })
+      ).data,
+    togglePin: async (id: string) =>
+      (
+        await rawFetch<GovtNoticeItem>(`/admin/govt-jobs/${id}/pin`, {
+          method: "POST",
+        })
+      ).data,
+    rejectNotice: async (id: string, reason: string) =>
+      (
+        await rawFetch<GovtNoticeItem>(`/admin/govt-jobs/${id}/reject`, {
+          method: "POST",
+          body: { reason },
+        })
+      ).data,
+  },
 };
+
+export interface GovtNoticeItem {
+  id: string;
+  externalKey: string;
+  advertisementNumber: string | null;
+  title: string;
+  slug: string;
+  type: GovtNoticeType;
+  department: string;
+  organization: string;
+  state: string | null;
+  employmentType: string | null;
+  qualification: string | null;
+  vacanciesCount: number | null;
+  vacanciesText: string | null;
+  ageLimitMin: number | null;
+  ageLimitMax: number | null;
+  ageRelaxation: string | null;
+  applicationFee: string | null;
+  selectionProcess: string | null;
+  examPattern: string | null;
+  applicationStartDate: string | null;
+  lastDate: string | null;
+  examDate: string | null;
+  resultDate: string | null;
+  officialUrl: string | null;
+  applyUrl: string | null;
+  syllabusUrl: string | null;
+  admitCardUrl: string | null;
+  resultUrl: string | null;
+  answerKeyUrl: string | null;
+  notificationPdfUrl: string | null;
+  sourceName: string;
+  summary: string | null;
+  fieldEvidenceJson: Record<string, unknown> | null;
+  sourceConfidence: number;
+  verificationStatus: GovtVerificationStatus;
+  status: GovtPublicationStatus;
+  currentRevision: number;
+  publishedAt: string;
+  fetchedAt: string;
+  lastVerifiedAt: string | null;
+  isPinned: boolean;
+}
+
+export interface GovtNoticeRevisionItem {
+  id: string;
+  revisionNumber: number;
+  previousData: Record<string, unknown>;
+  updatedData: Record<string, unknown>;
+  changeSummary: string;
+  verificationStatus: GovtVerificationStatus;
+  effectiveAt: string;
+  detectedAt: string;
+}
+
+export interface GovtExamEventItem {
+  id: string;
+  noticeId: string;
+  eventType: string;
+  title: string;
+  department: string;
+  state: string | null;
+  eventDate: string | null;
+  dateLabel: string | null;
+  isTentative: boolean;
+  isRevised: boolean;
+  supportingUrl: string | null;
+  notice?: {
+    id: string;
+    slug: string;
+    title: string;
+    type: GovtNoticeType;
+    verificationStatus: GovtVerificationStatus;
+    officialUrl: string | null;
+  };
+}
+
+export interface GovtSourceItemDto {
+  id: string;
+  key: string;
+  name: string;
+  sourceType: GovtSourceType;
+  extractionMethod: string;
+  baseUrl: string;
+  feedUrl?: string;
+  allowedDomains?: string[];
+  defaultDepartment: string | null;
+  defaultState: string | null;
+  pollingIntervalMinutes: number;
+  isActive?: boolean;
+  isOfficialAuthority: boolean;
+  consecutiveFailures: number;
+  circuitOpenUntil?: string | null;
+  lastSyncAt: string | null;
+  lastSuccessAt: string | null;
+  lastError?: string | null;
+}
+
+export interface GovtBoardResponse {
+  latestJobs: GovtNoticeItem[];
+  results: GovtNoticeItem[];
+  admitCardsAndKeys: GovtNoticeItem[];
+  closingSoon: GovtNoticeItem[];
+  departments: Array<{ department: string; count: number }>;
+  sources: Array<{
+    key: string;
+    name: string;
+    sourceType: GovtSourceType;
+    isOfficialAuthority: boolean;
+    lastSuccessAt: string | null;
+    consecutiveFailures: number;
+  }>;
+  lastSyncedAt: string | null;
+}
+
+export interface GovtNoticeDetailResponse {
+  notice: GovtNoticeItem & {
+    source?: {
+      key: string;
+      name: string;
+      sourceType: GovtSourceType;
+      isOfficialAuthority: boolean;
+      baseUrl: string;
+      lastSuccessAt: string | null;
+    } | null;
+    revisions: GovtNoticeRevisionItem[];
+    events: GovtExamEventItem[];
+    sourceItems: Array<{
+      id: string;
+      title: string;
+      rawUrl: string;
+      resolvedOfficialUrl: string | null;
+      fetchedAt: string;
+      source: { name: string; isOfficialAuthority: boolean };
+    }>;
+  };
+  related: GovtNoticeItem[];
+}
+
+export interface GovtSubscriptionItem {
+  id: string;
+  scopeType: string;
+  scopeValue: string;
+  createdAt: string;
+}
+
+export interface GovtAdminOverview {
+  totalSources: number;
+  healthySources: number;
+  failedSources: number;
+  fetchedToday: number;
+  pendingVerification: number;
+  verifiedNotices: number;
+  publishedNotices: number;
+  notificationFailures: number;
+}
+
+export interface GovtSourceSyncOutcomeDto {
+  sourceKey: string;
+  sourceName: string;
+  status: string;
+  fetched: number;
+  inserted: number;
+  updated: number;
+  skipped: number;
+  failed: number;
+  durationMs: number;
+  error?: string;
+}
+
+export interface GovtSyncRunItem {
+  id: string;
+  status: GovtSyncStatus;
+  triggeredBy: string;
+  fetchedCount: number;
+  insertedCount: number;
+  updatedCount: number;
+  skippedCount: number;
+  failedCount: number;
+  errorMessage: string | null;
+  durationMs: number | null;
+  startedAt: string;
+  source: { key: string; name: string };
+}
+
+export interface GovtRawDiscoveryItem {
+  id: string;
+  title: string;
+  rawUrl: string;
+  resolvedOfficialUrl: string | null;
+  fetchedAt: string;
+  source: { key: string; name: string; isOfficialAuthority: boolean };
+  notice: { id: string; slug: string; verificationStatus: GovtVerificationStatus } | null;
+}

@@ -95,10 +95,16 @@ export function resolveNotificationHref(
       if (role === "SUPER_ADMIN") return "/admin/security";
       if (role === "EDITOR") return "/editor/profile";
       return "/account";
-    default:
+    default: {
+      if (item.type.startsWith("GOVT_")) {
+        const match = item.body.match(/\(\/govt-jobs\/([a-z0-9-]+)\)/i);
+        if (match?.[1]) return `/govt-jobs/${match[1]}`;
+        return "/categories/government-jobs";
+      }
       if (role === "SUPER_ADMIN") return "/admin/dashboard";
       if (role === "EDITOR") return "/editor/dashboard";
       return articleHref ?? "/account";
+    }
   }
 }
 

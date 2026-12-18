@@ -228,6 +228,16 @@ export const CATEGORIES: CategoryFixture[] = [
     subscriberCount: 6410,
     color: "#b45309",
   },
+  {
+    id: "cat-govt-jobs",
+    name: "Government Jobs",
+    slug: "government-jobs",
+    description:
+      "Verified central and state recruitment notifications, exam calendars, admit cards, answer keys, and official results.",
+    articleCount: 0,
+    subscriberCount: 0,
+    color: "#c81e2b",
+  },
 ];
 
 export const CREATORS: CreatorFixture[] = [

@@ -101,6 +101,55 @@ enum OutboxStatus {
   FAILED
 }
 
+enum GovtNoticeType {
+  JOB_NOTIFICATION
+  RESULT
+  ADMIT_CARD
+  ANSWER_KEY
+  SYLLABUS
+  EXAM_DATE
+  EXAM_CITY_SLIP
+  APPLICATION_CORRECTION
+  INTERVIEW
+  DOCUMENT_VERIFICATION
+  FINAL_SELECTION
+  CANCELLATION
+  DATE_EXTENSION
+  OTHER
+}
+
+enum GovtVerificationStatus {
+  UNVERIFIED
+  PENDING_VERIFICATION
+  OFFICIALLY_VERIFIED
+  CORRECTED
+  WITHDRAWN
+  REJECTED
+}
+
+enum GovtPublicationStatus {
+  DRAFT
+  PENDING_REVIEW
+  PUBLISHED
+  ARCHIVED
+  REJECTED
+}
+
+enum GovtSourceType {
+  OFFICIAL_GOVERNMENT
+  OFFICIAL_EXAM_AUTHORITY
+  GOVERNMENT_EMPLOYMENT_PORTAL
+  THIRD_PARTY_RSS
+  THIRD_PARTY_WEBSITE
+}
+
+enum GovtSyncStatus {
+  RUNNING
+  SUCCESS
+  PARTIAL_SUCCESS
+  FAILED
+}
+
 // ==================== IDENTITY & AUTH ====================
 
 model User {
@@ -163,6 +212,11 @@ model User {
   bansIssued                UserBan[]                  @relation("BanIssuer")
 
   auditLogs                 AuditLog[]                 @relation("AuditActor")
+
+  verifiedGovtNotices       GovtNotice[]               @relation("GovtNoticeVerifier")
+  govtNoticeRevisions       GovtNoticeRevision[]       @relation("GovtRevisionActor")
+  govtNotificationDeliveries GovtNotificationDelivery[]
+  govtSubscriptions         GovtSubscription[]
 
   @@index([role, status])
   @@index([createdAt])
@@ -916,4 +970,237 @@ model OutboxEvent {
 
   @@index([status, createdAt])
   @@map("outbox_events")
+}
+
+// ==================== GOVERNMENT JOBS & EXAM INTELLIGENCE ====================
+
+model GovtSource {
+  id                     String         @id @default(uuid()) @db.Uuid
+  key                    String         @unique @db.VarChar(80)
+  name                   String         @db.VarChar(160)
+  sourceType             GovtSourceType @map("source_type")
+  extractionMethod       String         @default("RSS") @map("extraction_method") @db.VarChar(30)
+  baseUrl                String         @map("base_url")
+  feedUrl                String         @map("feed_url")
+  allowedDomains         String[]       @map("allowed_domains")
+  defaultDepartment      String?        @map("default_department") @db.VarChar(80)
+  defaultState           String?        @map("default_state") @db.VarChar(80)
+  pollingIntervalMinutes Int            @default(30) @map("polling_interval_minutes")
+  rateLimitPerMinute     Int            @default(6) @map("rate_limit_per_minute")
+  isActive               Boolean        @default(true) @map("is_active")
+  isOfficialAuthority    Boolean        @default(false) @map("is_official_authority")
+  consecutiveFailures    Int            @default(0) @map("consecutive_failures")
+  circuitOpenUntil       DateTime?      @map("circuit_open_until")
+  lastSyncAt             DateTime?      @map("last_sync_at")
+  lastSuccessAt          DateTime?      @map("last_success_at")
+  lastError              String?        @map("last_error")
+  createdAt              DateTime       @default(now()) @map("created_at")
+  updatedAt              DateTime       @updatedAt @map("updated_at")
+
+  syncRuns    GovtSyncRun[]
+  sourceItems GovtSourceItem[]
+  notices     GovtNotice[]
+
+  @@index([isActive, sourceType])
+  @@map("govt_sources")
+}
+
+model GovtNotice {
+  id                  String                 @id @default(uuid()) @db.Uuid
+  externalKey         String                 @unique @map("external_key") @db.VarChar(255)
+  advertisementNumber String?                @map("advertisement_number") @db.VarChar(120)
+  title               String                 @db.VarChar(350)
+  slug                String                 @unique @db.VarChar(240)
+  type                GovtNoticeType         @default(JOB_NOTIFICATION)
+  department          String                 @db.VarChar(100)
+  organization        String                 @db.VarChar(200)
+  state               String?                @db.VarChar(80)
+  employmentType      String?                @map("employment_type") @db.VarChar(80)
+  qualification       String?                @db.VarChar(200)
+  vacanciesCount      Int?                   @map("vacancies_count")
+  vacanciesText       String?                @map("vacancies_text") @db.VarChar(200)
+  ageLimitMin         Int?                   @map("age_limit_min")
+  ageLimitMax         Int?                   @map("age_limit_max")
+  ageRelaxation       String?                @map("age_relaxation")
+  applicationFee      String?                @map("application_fee")
+  selectionProcess    String?                @map("selection_process")
+  examPattern         String?                @map("exam_pattern")
+  applicationStartDate DateTime?             @map("application_start_date")
+  lastDate            DateTime?              @map("last_date")
+  examDate            DateTime?              @map("exam_date")
+  resultDate          DateTime?              @map("result_date")
+  officialUrl         String?                @map("official_url")
+  applyUrl            String?                @map("apply_url")
+  syllabusUrl         String?                @map("syllabus_url")
+  admitCardUrl        String?                @map("admit_card_url")
+  resultUrl           String?                @map("result_url")
+  answerKeyUrl        String?                @map("answer_key_url")
+  notificationPdfUrl  String?                @map("notification_pdf_url")
+  sourceName          String                 @map("source_name") @db.VarChar(140)
+  sourceId            String?                @map("source_id") @db.Uuid
+  summary             String?
+  fieldEvidenceJson   Json?                  @map("field_evidence_json")
+  extraMetadataJson   Json?                  @map("extra_metadata_json")
+  sourceConfidence    Float                  @default(0.5) @map("source_confidence")
+  verificationStatus  GovtVerificationStatus @default(UNVERIFIED) @map("verification_status")
+  status              GovtPublicationStatus  @default(PUBLISHED)
+  currentRevision     Int                    @default(1) @map("current_revision")
+  verifiedById        String?                @map("verified_by_id") @db.Uuid
+  publishedAt         DateTime               @default(now()) @map("published_at")
+  fetchedAt           DateTime               @default(now()) @map("fetched_at")
+  lastVerifiedAt      DateTime?              @map("last_verified_at")
+  isPinned            Boolean                @default(false) @map("is_pinned")
+  createdAt           DateTime               @default(now()) @map("created_at")
+  updatedAt           DateTime               @updatedAt @map("updated_at")
+
+  source      GovtSource?                @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  verifiedBy  User?                      @relation("GovtNoticeVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  sourceItems GovtSourceItem[]
+  revisions   GovtNoticeRevision[]
+  events      GovtExamEvent[]
+  categories  GovtNoticeCategory[]
+  deliveries  GovtNotificationDelivery[]
+
+  @@index([type, publishedAt])
+  @@index([department, lastDate])
+  @@index([verificationStatus, status])
+  @@index([advertisementNumber])
+  @@index([isPinned, publishedAt])
+  @@map("govt_notices")
+}
+
+model GovtSourceItem {
+  id                  String   @id @default(uuid()) @db.Uuid
+  sourceId            String   @map("source_id") @db.Uuid
+  noticeId            String?  @map("notice_id") @db.Uuid
+  externalId          String   @map("external_id") @db.VarChar(255)
+  title               String   @db.VarChar(400)
+  rawUrl              String   @map("raw_url")
+  resolvedOfficialUrl String?  @map("resolved_official_url")
+  advertisementNumber String?  @map("advertisement_number") @db.VarChar(120)
+  contentHash         String   @map("content_hash") @db.VarChar(128)
+  extractedJson       Json?    @map("extracted_json")
+  publishedAt         DateTime? @map("published_at")
+  fetchedAt           DateTime @default(now()) @map("fetched_at")
+
+  source    GovtSource           @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  notice    GovtNotice?          @relation(fields: [noticeId], references: [id], onDelete: SetNull)
+  revisions GovtNoticeRevision[]
+
+  @@unique([sourceId, externalId])
+  @@index([noticeId])
+  @@index([contentHash])
+  @@map("govt_source_items")
+}
+
+model GovtNoticeRevision {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  noticeId           String                 @map("notice_id") @db.Uuid
+  revisionNumber     Int                    @map("revision_number")
+  previousData       Json                   @map("previous_data")
+  updatedData        Json                   @map("updated_data")
+  changeSummary      String                 @map("change_summary")
+  sourceItemId       String?                @map("source_item_id") @db.Uuid
+  changedById        String?                @map("changed_by_id") @db.Uuid
+  verificationStatus GovtVerificationStatus @map("verification_status")
+  effectiveAt        DateTime               @default(now()) @map("effective_at")
+  detectedAt         DateTime               @default(now()) @map("detected_at")
+
+  notice     GovtNotice      @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  sourceItem GovtSourceItem? @relation(fields: [sourceItemId], references: [id], onDelete: SetNull)
+  changedBy  User?           @relation("GovtRevisionActor", fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@unique([noticeId, revisionNumber])
+  @@index([noticeId, detectedAt])
+  @@map("govt_notice_revisions")
+}
+
+model GovtExamEvent {
+  id            String    @id @default(uuid()) @db.Uuid
+  noticeId      String    @map("notice_id") @db.Uuid
+  eventType     String    @map("event_type") @db.VarChar(60)
+  title         String    @db.VarChar(250)
+  department    String    @db.VarChar(100)
+  state         String?   @db.VarChar(80)
+  eventDate     DateTime? @map("event_date")
+  dateLabel     String?   @map("date_label") @db.VarChar(100)
+  isTentative   Boolean   @default(false) @map("is_tentative")
+  isRevised     Boolean   @default(false) @map("is_revised")
+  supportingUrl String?   @map("supporting_url")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  notice GovtNotice @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+
+  @@index([eventDate, department])
+  @@index([noticeId])
+  @@map("govt_exam_events")
+}
+
+model GovtSyncRun {
+  id            String         @id @default(uuid()) @db.Uuid
+  sourceId      String         @map("source_id") @db.Uuid
+  status        GovtSyncStatus @default(RUNNING)
+  triggeredBy   String         @default("SCHEDULED") @map("triggered_by") @db.VarChar(40)
+  fetchedCount  Int            @default(0) @map("fetched_count")
+  insertedCount Int            @default(0) @map("inserted_count")
+  updatedCount  Int            @default(0) @map("updated_count")
+  skippedCount  Int            @default(0) @map("skipped_count")
+  failedCount   Int            @default(0) @map("failed_count")
+  errorMessage  String?        @map("error_message")
+  durationMs    Int?           @map("duration_ms")
+  startedAt     DateTime       @default(now()) @map("started_at")
+  finishedAt    DateTime?      @map("finished_at")
+
+  source GovtSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([sourceId, startedAt])
+  @@index([status, startedAt])
+  @@map("govt_sync_runs")
+}
+
+model GovtNoticeCategory {
+  id       String @id @default(uuid()) @db.Uuid
+  noticeId String @map("notice_id") @db.Uuid
+  tag      String @db.VarChar(80)
+
+  notice GovtNotice @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+
+  @@unique([noticeId, tag])
+  @@index([tag])
+  @@map("govt_notice_categories")
+}
+
+model GovtNotificationDelivery {
+  id              String              @id @default(uuid()) @db.Uuid
+  noticeId        String?             @map("notice_id") @db.Uuid
+  recipientUserId String              @map("recipient_user_id") @db.Uuid
+  eventType       String              @map("event_type") @db.VarChar(60)
+  channel         NotificationChannel @default(IN_APP)
+  revisionNumber  Int                 @default(1) @map("revision_number")
+  idempotencyKey  String              @unique @map("idempotency_key") @db.VarChar(255)
+  status          String              @default("SENT") @db.VarChar(30)
+  errorMessage    String?             @map("error_message")
+  deliveredAt     DateTime?           @map("delivered_at")
+  createdAt       DateTime            @default(now()) @map("created_at")
+
+  notice    GovtNotice? @relation(fields: [noticeId], references: [id], onDelete: SetNull)
+  recipient User        @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
+
+  @@index([recipientUserId, createdAt])
+  @@map("govt_notification_deliveries")
+}
+
+model GovtSubscription {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  scopeType  String   @map("scope_type") @db.VarChar(40)
+  scopeValue String   @map("scope_value") @db.VarChar(160)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, scopeType, scopeValue])
+  @@index([scopeType, scopeValue])
+  @@map("govt_subscriptions")
 }

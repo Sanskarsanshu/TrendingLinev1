@@ -70,6 +70,60 @@ export const AD_PLACEMENT_SLOTS = [
 ] as const;
 export type AdPlacementSlot = (typeof AD_PLACEMENT_SLOTS)[number];
 
+export const GOVT_NOTICE_TYPES = [
+  'JOB_NOTIFICATION',
+  'RESULT',
+  'ADMIT_CARD',
+  'ANSWER_KEY',
+  'SYLLABUS',
+  'EXAM_DATE',
+  'EXAM_CITY_SLIP',
+  'APPLICATION_CORRECTION',
+  'INTERVIEW',
+  'DOCUMENT_VERIFICATION',
+  'FINAL_SELECTION',
+  'CANCELLATION',
+  'DATE_EXTENSION',
+  'OTHER',
+] as const;
+export type GovtNoticeType = (typeof GOVT_NOTICE_TYPES)[number];
+
+export const GOVT_VERIFICATION_STATUSES = [
+  'UNVERIFIED',
+  'PENDING_VERIFICATION',
+  'OFFICIALLY_VERIFIED',
+  'CORRECTED',
+  'WITHDRAWN',
+  'REJECTED',
+] as const;
+export type GovtVerificationStatus = (typeof GOVT_VERIFICATION_STATUSES)[number];
+
+export const GOVT_PUBLICATION_STATUSES = [
+  'DRAFT',
+  'PENDING_REVIEW',
+  'PUBLISHED',
+  'ARCHIVED',
+  'REJECTED',
+] as const;
+export type GovtPublicationStatus = (typeof GOVT_PUBLICATION_STATUSES)[number];
+
+export const GOVT_SOURCE_TYPES = [
+  'OFFICIAL_GOVERNMENT',
+  'OFFICIAL_EXAM_AUTHORITY',
+  'GOVERNMENT_EMPLOYMENT_PORTAL',
+  'THIRD_PARTY_RSS',
+  'THIRD_PARTY_WEBSITE',
+] as const;
+export type GovtSourceType = (typeof GOVT_SOURCE_TYPES)[number];
+
+export const GOVT_SYNC_STATUSES = [
+  'RUNNING',
+  'SUCCESS',
+  'PARTIAL_SUCCESS',
+  'FAILED',
+] as const;
+export type GovtSyncStatus = (typeof GOVT_SYNC_STATUSES)[number];
+
 export interface PaginationMeta {
   page: number;
   limit: number;

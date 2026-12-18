@@ -20,7 +20,7 @@ import { AdSlot } from "@/components/shared/AdSlot";
 import { useAuth } from "@/components/shared/AuthProvider";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { apiClient } from "@/lib/api-client";
+import { apiClient, type GovtNoticeItem } from "@/lib/api-client";
 import { mapPublicArticleToFixture } from "@/lib/article-adapter";
 import {
   ARTICLES,
@@ -36,6 +36,7 @@ export default function ReaderHomePage() {
   const [trendingArticles, setTrendingArticles] = React.useState<
     ArticleFixture[]
   >(() => [...ARTICLES].sort((a, b) => b.views - a.views).slice(0, 5));
+  const [govtWatch, setGovtWatch] = React.useState<GovtNoticeItem[]>([]);
   const [categories, setCategories] = React.useState(CATEGORIES);
   const [activeCategory, setActiveCategory] = React.useState<string>("all");
   const [followedCreators, setFollowedCreators] = React.useState<string[]>([
@@ -76,6 +77,15 @@ export default function ReaderHomePage() {
       .then((items) => {
         if (active && items.length > 0) {
           setTrendingArticles(items.map(mapPublicArticleToFixture));
+        }
+      })
+      .catch(() => undefined);
+
+    apiClient.govtJobs
+      .getBoard()
+      .then((b) => {
+        if (active) {
+          setGovtWatch([...b.latestJobs.slice(0, 2), ...b.results.slice(0, 2)]);
         }
       })
       .catch(() => undefined);
@@ -830,6 +840,43 @@ export default function ReaderHomePage() {
         </div>
 
         <aside className="space-y-6 lg:col-span-4 lg:sticky lg:top-44 lg:self-start">
+          <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 space-y-3">
+            <div className="flex items-center justify-between border-b-2 border-[var(--brand-crimson)] pb-2">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+                Govt Jobs &amp; Results Watch
+              </h3>
+              <Link
+                href="/categories/government-jobs"
+                className="text-[11px] font-bold text-[var(--brand-crimson)] hover:underline"
+              >
+                Open Hub &rarr;
+              </Link>
+            </div>
+            {govtWatch.length === 0 ? (
+              <p className="text-xs text-[var(--text-secondary)]">
+                Track UPSC, SSC, Railway, IBPS &amp; State PSC notifications and declared results.
+              </p>
+            ) : (
+              <ul className="divide-y divide-[var(--border-subtle)]">
+                {govtWatch.slice(0, 4).map((g) => (
+                  <li key={g.id} className="py-2 first:pt-1 last:pb-0">
+                    <Link
+                      href={`/govt-jobs/${g.slug}`}
+                      className="group block space-y-0.5"
+                    >
+                      <span className="text-[10px] font-bold uppercase text-[var(--brand-crimson)]">
+                        {g.department} · {g.type.replace(/_/g, " ")}
+                      </span>
+                      <p className="line-clamp-2 text-xs font-semibold text-[var(--text-primary)] group-hover:text-[var(--brand-primary)]">
+                        {g.title}
+                      </p>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
           <AdSlot
             slot="HOME_SIDEBAR"
             title="FinEdge Treasury Analytics — Instant Settlement Telemetry"
