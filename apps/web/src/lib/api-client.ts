@@ -71,6 +71,7 @@ export interface RequestOptions extends Omit<RequestInit, "body"> {
   body?: unknown;
   skipAuthRefresh?: boolean;
   includeCsrf?: boolean;
+  keepalive?: boolean;
 }
 
 async function rawFetch<T>(
@@ -849,22 +850,26 @@ export const apiClient = {
         }>
       >(`/editor/articles?${qs.toString()}`);
     },
-    createArticle: async (payload: {
-      title: string;
-      subtitle?: string | null;
-      excerpt?: string | null;
-      contentJson: unknown;
-      primaryCategoryId: string;
-      featuredImageId?: string | null;
-      seoTitle?: string | null;
-      metaDescription?: string | null;
-    }) =>
+    createArticle: async (
+      payload: {
+        title: string;
+        subtitle?: string | null;
+        excerpt?: string | null;
+        contentJson: unknown;
+        primaryCategoryId: string;
+        featuredImageId?: string | null;
+        seoTitle?: string | null;
+        metaDescription?: string | null;
+      },
+      options?: { keepalive?: boolean },
+    ) =>
       (
         await rawFetch<{ id: string; slug: string; status: string }>(
           "/editor/articles",
           {
             method: "POST",
             body: payload,
+            keepalive: options?.keepalive,
           },
         )
       ).data,
@@ -933,6 +938,7 @@ export const apiClient = {
           seoTitle: string | null;
           metaDescription: string | null;
           scheduledAt: string | null;
+          updatedAt?: string;
         }>(`/editor/articles/${id}`)
       ).data,
     updateArticle: async (
@@ -946,8 +952,10 @@ export const apiClient = {
         featuredImageId?: string | null;
         seoTitle?: string | null;
         metaDescription?: string | null;
+        changeSummary?: string;
         changeNote?: string;
       },
+      options?: { keepalive?: boolean },
     ) =>
       (
         await rawFetch<{ id: string; slug: string; status: string }>(
@@ -955,6 +963,7 @@ export const apiClient = {
           {
             method: "PATCH",
             body: payload,
+            keepalive: options?.keepalive,
           },
         )
       ).data,

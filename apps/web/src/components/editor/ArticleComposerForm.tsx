@@ -9,6 +9,8 @@ import {
   ArrowUp,
   Bold,
   Calendar,
+  CheckCircle2,
+  Cloud,
   Eye,
   EyeOff,
   Film,
@@ -21,6 +23,7 @@ import {
   Loader2,
   Plus,
   Quote,
+  RotateCcw,
   Save,
   Send,
   Trash2,
@@ -31,6 +34,15 @@ import { ArticleVideoPlayer } from "@/components/shared/ArticleVideoPlayer";
 import { CorbelSheet } from "@/components/ui/corbel-sales-dashboard";
 import { useEditorStudio } from "@/components/editor/EditorStudioContext";
 import { apiClient, ApiClientError, resolveMediaUrl } from "@/lib/api-client";
+import {
+  clearComposerDraft,
+  deriveDraftTitle,
+  getComposerDraftStorageKey,
+  hasMeaningfulComposerContent,
+  readComposerDraft,
+  writeComposerDraft,
+  type ComposerDraftSnapshot,
+} from "@/lib/composer-autosave";
 import {
   CATEGORIES,
   type ArticleFixture,
@@ -221,7 +233,12 @@ export function ArticleComposerForm({
   articleId,
 }: ArticleComposerFormProps) {
   const router = useRouter();
-  const { assignedCategories, isAuthenticated } = useAuth();
+  const {
+    user,
+    assignedCategories,
+    isAuthenticated,
+    isLoading: authLoading,
+  } = useAuth();
   const { toast, setArticles } = useEditorStudio();
   const bodyRef = React.useRef<HTMLTextAreaElement>(null);
 
@@ -229,28 +246,12 @@ export function ArticleComposerForm({
   const [articleStatus, setArticleStatus] = React.useState<string>("DRAFT");
   const [articleSlug, setArticleSlug] = React.useState<string>("");
 
-  const [title, setTitle] = React.useState(
-    mode === "create"
-      ? "Zero-Trust API Gateways for Multi-Portal Newsrooms"
-      : "",
-  );
-  const [subtitle, setSubtitle] = React.useState(
-    mode === "create"
-      ? "How server-side RBAC, rotating refresh families, and transactional outboxes eliminate editorial security drift."
-      : "",
-  );
+  const [title, setTitle] = React.useState("");
+  const [subtitle, setSubtitle] = React.useState("");
   const [category, setCategory] = React.useState("technology");
-  const [body, setBody] = React.useState(
-    mode === "create"
-      ? "Modern publishing platforms require strict isolation between public reader traffic, editorial studios, and platform administration.\n\n## Architecture Highlights\n\nBy enforcing category-scoped permissions on every API route and validating structured rich-text JSON, teams protect both reader trust and newsroom velocity.\n\n- Scoped permissions enforced across every editor endpoint\n- Server-side WebP optimization with automatic EXIF stripping\n\n> Editorial velocity only scales when security boundaries live on the server."
-      : "",
-  );
+  const [body, setBody] = React.useState("");
   const [seoTitle, setSeoTitle] = React.useState("");
-  const [metaDesc, setMetaDesc] = React.useState(
-    mode === "create"
-      ? "Architecture patterns for secure multi-portal newsroom publishing with NestJS, PostgreSQL, and Next.js."
-      : "",
-  );
+  const [metaDesc, setMetaDesc] = React.useState("");
   const [scheduleAt, setScheduleAt] = React.useState("");
   const [format, setFormat] = React.useState<
     "standard" | "feature" | "photo-essay"
@@ -284,14 +285,61 @@ export function ArticleComposerForm({
 
   const [previewOpen, setPreviewOpen] = React.useState(false);
 
+  const [autoSaveState, setAutoSaveState] = React.useState<
+    "idle" | "saving" | "saved" | "local-only" | "error"
+  >("idle");
+  const [lastSavedLabel, setLastSavedLabel] = React.useState<string | null>(null);
+  const [restoredDraftNotice, setRestoredDraftNotice] = React.useState<{
+    savedAt: string;
+    fromLocalOverride: boolean;
+  } | null>(null);
+  const [createdArticleId, setCreatedArticleId] = React.useState<string | null>(
+    null,
+  );
+
+  const createdArticleIdRef = React.useRef<string | null>(null);
+  const hydratedRef = React.useRef(false);
+  const localBaselineRef = React.useRef<string>("");
+  const serverFingerprintRef = React.useRef<string>("");
+  const createInFlightRef = React.useRef<Promise<string | null> | null>(null);
+  const submittingRef = React.useRef(false);
+  submittingRef.current = submitting;
+
+  const draftStorageKey = React.useMemo(
+    () => getComposerDraftStorageKey(user?.id, mode, articleId),
+    [user?.id, mode, articleId],
+  );
+
   const selectableCategories =
     assignedCategories.length > 0
       ? assignedCategories
       : CATEGORIES.map((c) => ({ id: c.id, name: c.name, slug: c.slug }));
 
+  const applySnapshotToState = React.useCallback(
+    (snap: Omit<ComposerDraftSnapshot, "savedAt">) => {
+      setTitle(snap.title);
+      setSubtitle(snap.subtitle);
+      if (snap.category) setCategory(snap.category);
+      setBody(snap.body);
+      setSeoTitle(snap.seoTitle);
+      setMetaDesc(snap.metaDesc);
+      setScheduleAt(snap.scheduleAt);
+      setFormat(snap.format);
+      setFeaturedImageId(snap.featuredImageId);
+      setCoverPreviewUrl(snap.coverPreviewUrl);
+      setCoverCaption(snap.coverCaption);
+      setCoverCredit(snap.coverCredit);
+      setLeadVideo(snap.leadVideo);
+      setGallery(snap.gallery);
+      setVideos(snap.videos);
+    },
+    [],
+  );
+
   React.useEffect(() => {
     if (
       mode === "create" &&
+      !hydratedRef.current &&
       assignedCategories.length > 0 &&
       !assignedCategories.some((c) => c.slug === category)
     ) {
@@ -299,25 +347,152 @@ export function ArticleComposerForm({
     }
   }, [assignedCategories, category, mode]);
 
+  const makeFingerprint = React.useCallback(
+    (snap: Omit<ComposerDraftSnapshot, "savedAt" | "createdArticleId" | "createdArticleSlug">) =>
+      JSON.stringify({
+        title: snap.title,
+        subtitle: snap.subtitle,
+        category: snap.category,
+        body: snap.body,
+        seoTitle: snap.seoTitle,
+        metaDesc: snap.metaDesc,
+        scheduleAt: snap.scheduleAt,
+        format: snap.format,
+        featuredImageId: snap.featuredImageId,
+        coverPreviewUrl: snap.coverPreviewUrl,
+        coverCaption: snap.coverCaption,
+        coverCredit: snap.coverCredit,
+        leadVideo: snap.leadVideo,
+        gallery: snap.gallery.map(({ url, label, caption, credit }) => ({
+          url,
+          label,
+          caption,
+          credit,
+        })),
+        videos: snap.videos.map(({ url, title: vTitle, caption, credit }) => ({
+          url,
+          title: vTitle,
+          caption,
+          credit,
+        })),
+      }),
+    [],
+  );
+
+  const serverArticleRef = React.useRef<{
+    snap: Omit<ComposerDraftSnapshot, "savedAt">;
+    status: string;
+    slug: string;
+  } | null>(null);
+
   React.useEffect(() => {
+    if (authLoading) return;
+
+    if (mode === "create") {
+      const localDraft = readComposerDraft(draftStorageKey);
+      if (localDraft && hasMeaningfulComposerContent(localDraft)) {
+        applySnapshotToState(localDraft);
+        const fp = makeFingerprint(localDraft);
+        localBaselineRef.current = fp;
+
+        if (localDraft.createdArticleId) {
+          createdArticleIdRef.current = localDraft.createdArticleId;
+          setCreatedArticleId(localDraft.createdArticleId);
+          if (localDraft.createdArticleSlug) {
+            setArticleSlug(localDraft.createdArticleSlug);
+          }
+
+          if (isAuthenticated) {
+            apiClient.editor
+              .getArticle(localDraft.createdArticleId)
+              .then((art) => {
+                if (art.status === "PUBLISHED" || art.status === "SCHEDULED") {
+                  // Previous auto-draft was published separately; reset to fresh blank compose
+                  clearComposerDraft(draftStorageKey);
+                  createdArticleIdRef.current = null;
+                  setCreatedArticleId(null);
+                  setArticleSlug("");
+                  setArticleStatus("DRAFT");
+                  applySnapshotToState({
+                    title: "",
+                    subtitle: "",
+                    category: assignedCategories[0]?.slug ?? "technology",
+                    body: "",
+                    seoTitle: "",
+                    metaDesc: "",
+                    scheduleAt: "",
+                    format: "standard",
+                    featuredImageId: null,
+                    coverPreviewUrl: null,
+                    coverCaption: "",
+                    coverCredit: "",
+                    leadVideo: null,
+                    gallery: [],
+                    videos: [],
+                  });
+                  setRestoredDraftNotice(null);
+                } else {
+                  setArticleStatus(art.status);
+                  setArticleSlug(art.slug);
+                }
+              })
+              .catch(() => {
+                // Draft may have been deleted; drop stale ID so auto-save creates a fresh DB draft on next change
+                createdArticleIdRef.current = null;
+                setCreatedArticleId(null);
+              });
+          }
+        }
+
+        setRestoredDraftNotice({
+          savedAt: localDraft.savedAt,
+          fromLocalOverride: false,
+        });
+        setAutoSaveState(isAuthenticated ? "saved" : "local-only");
+        setLastSavedLabel(
+          new Date(localDraft.savedAt).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        );
+      } else {
+        const blankSnap: Omit<ComposerDraftSnapshot, "savedAt"> = {
+          title: "",
+          subtitle: "",
+          category: assignedCategories[0]?.slug ?? category,
+          body: "",
+          seoTitle: "",
+          metaDesc: "",
+          scheduleAt: "",
+          format: "standard",
+          featuredImageId: null,
+          coverPreviewUrl: null,
+          coverCaption: "",
+          coverCredit: "",
+          leadVideo: null,
+          gallery: [],
+          videos: [],
+        };
+        const fp = makeFingerprint(blankSnap);
+        localBaselineRef.current = fp;
+        serverFingerprintRef.current = fp;
+      }
+      hydratedRef.current = true;
+      setLoadingArticle(false);
+      return;
+    }
+
     if (mode !== "edit" || !articleId || !isAuthenticated) {
       setLoadingArticle(false);
       return;
     }
+
     let active = true;
     setLoadingArticle(true);
     apiClient.editor
       .getArticle(articleId)
       .then((art) => {
         if (!active) return;
-        setTitle(art.title);
-        setSubtitle(art.subtitle ?? "");
-        setCategory(art.primaryCategory.slug);
-        setArticleStatus(art.status);
-        setArticleSlug(art.slug);
-        setSeoTitle(art.seoTitle ?? "");
-        setMetaDesc(art.metaDescription ?? art.excerpt ?? "");
-        setFeaturedImageId(art.featuredImageId);
 
         const cJson = (art.contentJson ?? {}) as {
           format?: "standard" | "feature" | "photo-essay";
@@ -333,24 +508,9 @@ export function ArticleComposerForm({
           resolveMediaUrl(art.featuredImage?.publicUrl) ??
           resolveMediaUrl(cJson.coverImage) ??
           null;
-        setCoverPreviewUrl(resolvedCover);
-        setCoverCaption(
-          cJson.coverCaption ??
-            art.featuredImage?.caption ??
-            art.featuredImage?.altText ??
-            "",
-        );
-        setCoverCredit(cJson.coverCredit ?? "");
-        if (
-          cJson.format === "standard" ||
-          cJson.format === "feature" ||
-          cJson.format === "photo-essay"
-        ) {
-          setFormat(cJson.format);
-        }
-        if (Array.isArray(cJson.gallery)) {
-          setGallery(
-            cJson.gallery
+
+        const hydratedGallery: GallerySlideDraft[] = Array.isArray(cJson.gallery)
+          ? cJson.gallery
               .filter((g) => g && typeof g.url === "string" && g.url.trim())
               .map((g, idx) => ({
                 id: `slide-${idx}-${Date.now()}`,
@@ -358,21 +518,24 @@ export function ArticleComposerForm({
                 caption: g.caption ?? "",
                 ...(g.credit ? { credit: g.credit } : {}),
                 ...(g.label ? { label: g.label } : {}),
-              })),
-          );
-        }
-        if (cJson.leadVideo && typeof cJson.leadVideo.url === "string" && cJson.leadVideo.url.trim()) {
-          setLeadVideo({
-            url: resolveMediaUrl(cJson.leadVideo.url) ?? cJson.leadVideo.url,
-            caption: cJson.leadVideo.caption ?? "",
-            ...(cJson.leadVideo.title ? { title: cJson.leadVideo.title } : {}),
-            ...(cJson.leadVideo.credit ? { credit: cJson.leadVideo.credit } : {}),
-            ...(cJson.leadVideo.mimeType ? { mimeType: cJson.leadVideo.mimeType } : {}),
-          });
-        }
-        if (Array.isArray(cJson.videos)) {
-          setVideos(
-            cJson.videos
+              }))
+          : [];
+
+        const hydratedLeadVideo: ArticleVideoItem | null =
+          cJson.leadVideo &&
+          typeof cJson.leadVideo.url === "string" &&
+          cJson.leadVideo.url.trim()
+            ? {
+                url: resolveMediaUrl(cJson.leadVideo.url) ?? cJson.leadVideo.url,
+                caption: cJson.leadVideo.caption ?? "",
+                ...(cJson.leadVideo.title ? { title: cJson.leadVideo.title } : {}),
+                ...(cJson.leadVideo.credit ? { credit: cJson.leadVideo.credit } : {}),
+                ...(cJson.leadVideo.mimeType ? { mimeType: cJson.leadVideo.mimeType } : {}),
+              }
+            : null;
+
+        const hydratedVideos: VideoClipDraft[] = Array.isArray(cJson.videos)
+          ? cJson.videos
               .filter((v) => v && typeof v.url === "string" && v.url.trim())
               .map((v, idx) => ({
                 id: `video-${idx}-${Date.now()}`,
@@ -381,10 +544,93 @@ export function ArticleComposerForm({
                 ...(v.title ? { title: v.title } : {}),
                 ...(v.credit ? { credit: v.credit } : {}),
                 ...(v.mimeType ? { mimeType: v.mimeType } : {}),
-              })),
+              }))
+          : [];
+
+        const serverSnap: Omit<ComposerDraftSnapshot, "savedAt"> = {
+          title: art.title,
+          subtitle: art.subtitle ?? "",
+          category: art.primaryCategory.slug,
+          body: reconstructRawMarkdown(art.contentJson),
+          seoTitle: art.seoTitle ?? "",
+          metaDesc: art.metaDescription ?? art.excerpt ?? "",
+          scheduleAt: art.scheduledAt
+            ? new Date(art.scheduledAt).toISOString().slice(0, 16)
+            : "",
+          format:
+            cJson.format === "feature" || cJson.format === "photo-essay"
+              ? cJson.format
+              : "standard",
+          featuredImageId: art.featuredImageId,
+          coverPreviewUrl: resolvedCover,
+          coverCaption:
+            cJson.coverCaption ??
+            art.featuredImage?.caption ??
+            art.featuredImage?.altText ??
+            "",
+          coverCredit: cJson.coverCredit ?? "",
+          leadVideo: hydratedLeadVideo,
+          gallery: hydratedGallery,
+          videos: hydratedVideos,
+        };
+
+        serverArticleRef.current = {
+          snap: serverSnap,
+          status: art.status,
+          slug: art.slug,
+        };
+        setArticleStatus(art.status);
+        setArticleSlug(art.slug);
+
+        const serverFp = makeFingerprint(serverSnap);
+        serverFingerprintRef.current = serverFp;
+
+        const localDraft = readComposerDraft(draftStorageKey);
+        const serverUpdatedMs = art.updatedAt
+          ? new Date(art.updatedAt).getTime()
+          : 0;
+        const localSavedMs = localDraft
+          ? new Date(localDraft.savedAt).getTime()
+          : 0;
+        const localFp = localDraft ? makeFingerprint(localDraft) : "";
+
+        if (
+          localDraft &&
+          hasMeaningfulComposerContent(localDraft) &&
+          localSavedMs > serverUpdatedMs &&
+          localFp !== serverFp
+        ) {
+          applySnapshotToState(localDraft);
+          localBaselineRef.current = localFp;
+          setRestoredDraftNotice({
+            savedAt: localDraft.savedAt,
+            fromLocalOverride: true,
+          });
+          setAutoSaveState(
+            art.status === "DRAFT" || art.status === "UNPUBLISHED"
+              ? "saved"
+              : "local-only",
           );
+          setLastSavedLabel(
+            new Date(localDraft.savedAt).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          );
+        } else {
+          applySnapshotToState(serverSnap);
+          localBaselineRef.current = serverFp;
+          setAutoSaveState("saved");
+          if (art.updatedAt) {
+            setLastSavedLabel(
+              new Date(art.updatedAt).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+            );
+          }
         }
-        setBody(reconstructRawMarkdown(art.contentJson));
+        hydratedRef.current = true;
       })
       .catch((err) => {
         if (!active) return;
@@ -401,7 +647,18 @@ export function ArticleComposerForm({
     return () => {
       active = false;
     };
-  }, [mode, articleId, isAuthenticated, toast]);
+  }, [
+    authLoading,
+    mode,
+    articleId,
+    isAuthenticated,
+    draftStorageKey,
+    applySnapshotToState,
+    makeFingerprint,
+    assignedCategories,
+    category,
+    toast,
+  ]);
 
   const computedSlug =
     articleSlug ||
@@ -472,6 +729,441 @@ export function ArticleComposerForm({
     };
   };
 
+  const buildSnapshot = React.useCallback(
+    (): ComposerDraftSnapshot => ({
+      title,
+      subtitle,
+      category,
+      body,
+      seoTitle,
+      metaDesc,
+      scheduleAt,
+      format,
+      featuredImageId,
+      coverPreviewUrl,
+      coverCaption,
+      coverCredit,
+      leadVideo,
+      gallery,
+      videos,
+      createdArticleId: createdArticleIdRef.current,
+      createdArticleSlug: articleSlug || null,
+      savedAt: new Date().toISOString(),
+    }),
+    [
+      title,
+      subtitle,
+      category,
+      body,
+      seoTitle,
+      metaDesc,
+      scheduleAt,
+      format,
+      featuredImageId,
+      coverPreviewUrl,
+      coverCaption,
+      coverCredit,
+      leadVideo,
+      gallery,
+      videos,
+      articleSlug,
+    ],
+  );
+
+  const buildContentJsonFromSnap = React.useCallback(
+    (snap: ComposerDraftSnapshot) => {
+      const sections = parseBodyToSections(snap.body);
+      const cleanedGallery: ArticleImageItem[] = snap.gallery
+        .filter((item) => item.url.trim())
+        .map((item, idx) => ({
+          url: item.url.trim(),
+          caption: item.caption.trim() || `Photo ${idx + 1} — ${snap.title || "Draft"}`,
+          ...(item.label?.trim() ? { label: item.label.trim() } : {}),
+          ...(item.credit?.trim() ? { credit: item.credit.trim() } : {}),
+        }));
+      const cleanedVideos: ArticleVideoItem[] = snap.videos
+        .filter((item) => item.url.trim())
+        .map((item, idx) => ({
+          url: item.url.trim(),
+          caption: item.caption.trim() || `Video clip ${idx + 1} — ${snap.title || "Draft"}`,
+          ...(item.title?.trim() ? { title: item.title.trim() } : {}),
+          ...(item.credit?.trim() ? { credit: item.credit.trim() } : {}),
+          ...(item.mimeType?.trim() ? { mimeType: item.mimeType.trim() } : {}),
+        }));
+      return {
+        type: "doc",
+        format: snap.format,
+        rawMarkdown: snap.body,
+        ...(snap.coverPreviewUrl ? { coverImage: snap.coverPreviewUrl } : {}),
+        ...(snap.coverCaption.trim() ? { coverCaption: snap.coverCaption.trim() } : {}),
+        ...(snap.coverCredit.trim() ? { coverCredit: snap.coverCredit.trim() } : {}),
+        ...(snap.leadVideo?.url?.trim()
+          ? {
+              leadVideo: {
+                url: snap.leadVideo.url.trim(),
+                caption: snap.leadVideo.caption.trim() || snap.title || "Lead Story Video",
+                ...(snap.leadVideo.title?.trim()
+                  ? { title: snap.leadVideo.title.trim() }
+                  : {}),
+                ...(snap.leadVideo.credit?.trim()
+                  ? { credit: snap.leadVideo.credit.trim() }
+                  : {}),
+                ...(snap.leadVideo.mimeType?.trim()
+                  ? { mimeType: snap.leadVideo.mimeType.trim() }
+                  : {}),
+              },
+            }
+          : {}),
+        ...(cleanedGallery.length > 0 ? { gallery: cleanedGallery } : {}),
+        ...(cleanedVideos.length > 0 ? { videos: cleanedVideos } : {}),
+        ...(sections.length > 0 ? { sections } : {}),
+        content: snap.body
+          .split(/\n\n+/)
+          .filter((p) => p.trim())
+          .map((para) => ({
+            type: "paragraph",
+            content: [{ type: "text", text: para.trim() }],
+          })),
+      };
+    },
+    [],
+  );
+
+  const mountedRef = React.useRef(true);
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const syncServerDraft = React.useCallback(
+    async (
+      snap: ComposerDraftSnapshot,
+      opts?: { keepalive?: boolean; forceFallbackTitle?: boolean },
+    ) => {
+      if (!hydratedRef.current || submittingRef.current) return;
+      if (!isAuthenticated) {
+        if (mountedRef.current) {
+          setAutoSaveState("local-only");
+          setLastSavedLabel(
+            new Date().toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          );
+        }
+        return;
+      }
+
+      if (articleStatus === "PUBLISHED" || articleStatus === "SCHEDULED") {
+        if (mountedRef.current) {
+          setAutoSaveState("local-only");
+          setLastSavedLabel(
+            new Date().toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          );
+        }
+        return;
+      }
+
+      if (!hasMeaningfulComposerContent(snap)) return;
+
+      const fp = makeFingerprint(snap);
+      if (fp === serverFingerprintRef.current) return;
+
+      const chosenCat = selectableCategories.find((c) => c.slug === snap.category);
+      if (!chosenCat) return;
+
+      // Require >= 4 chars title during idle typing, or synthesize draft headline on leave/close
+      const effectiveTitle =
+        snap.title.trim().length >= 4
+          ? snap.title.trim()
+          : opts?.forceFallbackTitle
+            ? deriveDraftTitle(snap.title, snap.body)
+            : "";
+
+      if (effectiveTitle.length < 4) return;
+
+      const contentJson = buildContentJsonFromSnap(snap);
+      const serializedApproxBytes = JSON.stringify(contentJson).length;
+      const canUseKeepalive = Boolean(opts?.keepalive && serializedApproxBytes < 55_000);
+
+      if (mountedRef.current) setAutoSaveState("saving");
+
+      try {
+        let targetId =
+          mode === "edit" && articleId ? articleId : createdArticleIdRef.current;
+
+        if (!targetId) {
+          if (!createInFlightRef.current) {
+            createInFlightRef.current = apiClient.editor
+              .createArticle(
+                {
+                  title: effectiveTitle,
+                  subtitle: snap.subtitle || null,
+                  excerpt: snap.metaDesc || null,
+                  contentJson,
+                  primaryCategoryId: chosenCat.id,
+                  ...(snap.featuredImageId
+                    ? { featuredImageId: snap.featuredImageId }
+                    : {}),
+                  seoTitle: snap.seoTitle || null,
+                  metaDescription: snap.metaDesc || null,
+                },
+                { keepalive: canUseKeepalive },
+              )
+              .then((created) => {
+                createdArticleIdRef.current = created.id;
+                writeComposerDraft(draftStorageKey, {
+                  ...snap,
+                  createdArticleId: created.id,
+                  createdArticleSlug: created.slug,
+                });
+                writeComposerDraft(
+                  getComposerDraftStorageKey(user?.id, "edit", created.id),
+                  {
+                    ...snap,
+                    createdArticleId: created.id,
+                    createdArticleSlug: created.slug,
+                  },
+                );
+                if (mountedRef.current) {
+                  setCreatedArticleId(created.id);
+                  setArticleSlug(created.slug);
+                  setArticleStatus(created.status);
+                  setArticles((prev) =>
+                    prev.some((a) => a.id === created.id)
+                      ? prev
+                      : [
+                          {
+                            id: created.id,
+                            title: effectiveTitle,
+                            slug: created.slug,
+                            categorySlug: chosenCat.slug,
+                            categoryName: chosenCat.name,
+                            status: "DRAFT",
+                            views: 0,
+                            wordCount: snap.body.trim().split(/\s+/).filter(Boolean).length,
+                            updatedLabel: "Just now",
+                          },
+                          ...prev,
+                        ],
+                  );
+                }
+                return created.id;
+              })
+              .finally(() => {
+                createInFlightRef.current = null;
+              });
+          }
+          targetId = await createInFlightRef.current;
+          if (!targetId) return;
+        } else {
+          const updated = await apiClient.editor.updateArticle(
+            targetId,
+            {
+              title: effectiveTitle,
+              subtitle: snap.subtitle || null,
+              excerpt: snap.metaDesc || null,
+              contentJson,
+              primaryCategoryId: chosenCat.id,
+              ...(snap.featuredImageId
+                ? { featuredImageId: snap.featuredImageId }
+                : {}),
+              seoTitle: snap.seoTitle || null,
+              metaDescription: snap.metaDesc || null,
+              changeSummary: "Auto-saved draft",
+            },
+            { keepalive: canUseKeepalive },
+          );
+          if (mountedRef.current) {
+            setArticleSlug(updated.slug);
+            setArticles((prev) =>
+              prev.map((a) =>
+                a.id === targetId
+                  ? {
+                      ...a,
+                      title: effectiveTitle,
+                      slug: updated.slug,
+                      categorySlug: chosenCat.slug,
+                      categoryName: chosenCat.name,
+                      wordCount: snap.body.trim().split(/\s+/).filter(Boolean).length,
+                      updatedLabel: "Just now",
+                    }
+                  : a,
+              ),
+            );
+          }
+        }
+
+        serverFingerprintRef.current = fp;
+        if (mountedRef.current) {
+          setAutoSaveState("saved");
+          setLastSavedLabel(
+            new Date().toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          );
+        }
+      } catch {
+        if (mountedRef.current) setAutoSaveState("error");
+      }
+    },
+    [
+      isAuthenticated,
+      articleStatus,
+      makeFingerprint,
+      selectableCategories,
+      buildContentJsonFromSnap,
+      mode,
+      articleId,
+      draftStorageKey,
+      user?.id,
+      setArticles,
+    ],
+  );
+
+  const latestSyncContextRef = React.useRef({
+    snap: buildSnapshot(),
+    draftStorageKey,
+    makeFingerprint,
+    syncServerDraft,
+  });
+  latestSyncContextRef.current = {
+    snap: buildSnapshot(),
+    draftStorageKey,
+    makeFingerprint,
+    syncServerDraft,
+  };
+
+  // Debounced instant localStorage auto-save + 2.5s server DB Draft sync
+  React.useEffect(() => {
+    if (!hydratedRef.current || submitting) return;
+    const snap = buildSnapshot();
+    const fp = makeFingerprint(snap);
+    if (fp === localBaselineRef.current) return;
+
+    const localTimer = window.setTimeout(() => {
+      if (hasMeaningfulComposerContent(snap)) {
+        writeComposerDraft(draftStorageKey, snap);
+        localBaselineRef.current = fp;
+        if (!isAuthenticated || articleStatus === "PUBLISHED" || articleStatus === "SCHEDULED") {
+          setAutoSaveState("local-only");
+          setLastSavedLabel(
+            new Date().toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          );
+        }
+      }
+    }, 350);
+
+    const serverTimer = window.setTimeout(() => {
+      void syncServerDraft(snap);
+    }, 2500);
+
+    return () => {
+      window.clearTimeout(localTimer);
+      window.clearTimeout(serverTimer);
+    };
+  }, [
+    buildSnapshot,
+    makeFingerprint,
+    draftStorageKey,
+    isAuthenticated,
+    articleStatus,
+    submitting,
+    syncServerDraft,
+  ]);
+
+  // Flush draft synchronously to localStorage + keepalive DB sync on page switch, tab hide, or browser close
+  React.useEffect(() => {
+    const flushNow = (forceFallbackTitle: boolean, keepalive: boolean) => {
+      if (!hydratedRef.current || submittingRef.current) return;
+      const { snap, draftStorageKey: key, syncServerDraft: syncFn } =
+        latestSyncContextRef.current;
+      if (!hasMeaningfulComposerContent(snap)) return;
+      writeComposerDraft(key, snap);
+      void syncFn(snap, { keepalive, forceFallbackTitle });
+    };
+
+    const handlePageHide = () => flushNow(true, true);
+    const handleBeforeUnload = () => flushNow(true, true);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        flushNow(false, true);
+      }
+    };
+
+    window.addEventListener("pagehide", handlePageHide);
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      window.removeEventListener("pagehide", handlePageHide);
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      // Fires on Next.js route switch away from Compose Article
+      flushNow(true, true);
+    };
+  }, []);
+
+  const handleDiscardRestoredDraft = () => {
+    clearComposerDraft(draftStorageKey);
+    if (createdArticleIdRef.current) {
+      clearComposerDraft(
+        getComposerDraftStorageKey(user?.id, "edit", createdArticleIdRef.current),
+      );
+    }
+    createdArticleIdRef.current = null;
+    setCreatedArticleId(null);
+
+    if (mode === "edit" && serverArticleRef.current) {
+      const serverSnap = serverArticleRef.current.snap;
+      applySnapshotToState(serverSnap);
+      const fp = makeFingerprint(serverSnap);
+      localBaselineRef.current = fp;
+      serverFingerprintRef.current = fp;
+      setRestoredDraftNotice(null);
+      setAutoSaveState("saved");
+      toast("Reverted to saved server version");
+      return;
+    }
+
+    const blankSnap: Omit<ComposerDraftSnapshot, "savedAt"> = {
+      title: "",
+      subtitle: "",
+      category: selectableCategories[0]?.slug ?? "technology",
+      body: "",
+      seoTitle: "",
+      metaDesc: "",
+      scheduleAt: "",
+      format: "standard",
+      featuredImageId: null,
+      coverPreviewUrl: null,
+      coverCaption: "",
+      coverCredit: "",
+      leadVideo: null,
+      gallery: [],
+      videos: [],
+    };
+    applySnapshotToState(blankSnap);
+    const fp = makeFingerprint(blankSnap);
+    localBaselineRef.current = fp;
+    serverFingerprintRef.current = fp;
+    setArticleSlug("");
+    setArticleStatus("DRAFT");
+    setRestoredDraftNotice(null);
+    setAutoSaveState("idle");
+    setLastSavedLabel(null);
+    toast("Draft discarded — blank composer ready");
+  };
+
   const insertSnippet = (snippet: string, label: string) => {
     const el = bodyRef.current;
     if (!el) {
@@ -534,10 +1226,14 @@ export function ArticleComposerForm({
 
     setSubmitting(true);
     try {
+      const snapNow = buildSnapshot();
+      const fpNow = makeFingerprint(snapNow);
       const contentJson = buildContentJson();
+      const existingTargetId =
+        mode === "edit" && articleId ? articleId : createdArticleIdRef.current;
 
-      if (mode === "edit" && articleId) {
-        const updated = await apiClient.editor.updateArticle(articleId, {
+      if (existingTargetId) {
+        const updated = await apiClient.editor.updateArticle(existingTargetId, {
           title,
           subtitle: subtitle || null,
           excerpt: metaDesc || null,
@@ -546,31 +1242,66 @@ export function ArticleComposerForm({
           ...(featuredImageId ? { featuredImageId } : {}),
           seoTitle: seoTitle || null,
           metaDescription: metaDesc || null,
-          changeNote: "Updated via Editor Studio Composer",
+          changeSummary: "Updated via Editor Studio Composer",
         });
 
         let finalStatus = updated.status;
         if (action === "publish") {
           if (scheduleAt) {
             await apiClient.editor.scheduleArticle(
-              articleId,
+              existingTargetId,
               new Date(scheduleAt).toISOString(),
             );
             finalStatus = "SCHEDULED";
             toast(`Scheduled (${updated.slug})`);
           } else {
-            await apiClient.editor.publishArticle(articleId);
+            await apiClient.editor.publishArticle(existingTargetId);
             finalStatus = "PUBLISHED";
             toast("Article updated & published live");
           }
         } else {
-          toast(`Changes saved (${updated.slug})`);
+          toast(`Draft saved (${updated.slug})`);
         }
         setArticleStatus(finalStatus);
         setArticleSlug(updated.slug);
-        setArticles((prev) =>
-          prev.map((a) =>
-            a.id === articleId
+        serverFingerprintRef.current = fpNow;
+        localBaselineRef.current = fpNow;
+        setAutoSaveState("saved");
+        setLastSavedLabel(
+          new Date().toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        );
+        setRestoredDraftNotice(null);
+        clearComposerDraft(draftStorageKey);
+        clearComposerDraft(
+          getComposerDraftStorageKey(user?.id, "edit", existingTargetId),
+        );
+        if (action === "publish") {
+          clearComposerDraft(getComposerDraftStorageKey(user?.id, "create"));
+        }
+
+        setArticles((prev) => {
+          const exists = prev.some((a) => a.id === existingTargetId);
+          if (!exists) {
+            return [
+              {
+                id: existingTargetId,
+                title,
+                slug: updated.slug,
+                categorySlug: chosenCat.slug,
+                categoryName: chosenCat.name,
+                status: finalStatus as "DRAFT" | "SCHEDULED" | "PUBLISHED",
+                views: 0,
+                wordCount,
+                updatedLabel: "Just now",
+              },
+              ...prev,
+            ];
+          }
+          return prev.map((a) =>
+            a.id === existingTargetId
               ? {
                   ...a,
                   title,
@@ -582,8 +1313,11 @@ export function ArticleComposerForm({
                   updatedLabel: "Just now",
                 }
               : a,
-          ),
-        );
+          );
+        });
+        if (mode === "create") {
+          router.replace(`/editor/articles/${existingTargetId}/edit`);
+        }
         return;
       }
 
@@ -597,6 +1331,9 @@ export function ArticleComposerForm({
         seoTitle: seoTitle || undefined,
         metaDescription: metaDesc || undefined,
       });
+
+      createdArticleIdRef.current = created.id;
+      setCreatedArticleId(created.id);
 
       let finalStatus: "DRAFT" | "SCHEDULED" | "PUBLISHED" = "DRAFT";
       if (action === "publish") {
@@ -615,6 +1352,11 @@ export function ArticleComposerForm({
       } else {
         toast(`Draft saved + Revision #1 recorded (${created.slug})`);
       }
+
+      serverFingerprintRef.current = fpNow;
+      localBaselineRef.current = fpNow;
+      clearComposerDraft(draftStorageKey);
+      clearComposerDraft(getComposerDraftStorageKey(user?.id, "create"));
 
       setArticles((prev) => [
         {
@@ -998,30 +1740,97 @@ export function ArticleComposerForm({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link
-          href="/editor/articles"
-          className="cb-btn cb-btn-ghost cb-btn-sm"
-        >
-          <ArrowLeft size={14} aria-hidden="true" />
-          All Articles
-        </Link>
-        {mode === "edit" && (
-          <div className="flex items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/editor/articles"
+            className="cb-btn cb-btn-ghost cb-btn-sm"
+          >
+            <ArrowLeft size={14} aria-hidden="true" />
+            All Articles
+          </Link>
+
+          <span
+            className="cb-well inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold"
+            aria-live="polite"
+          >
+            {autoSaveState === "saving" ? (
+              <>
+                <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                <span>Auto-saving draft&hellip;</span>
+              </>
+            ) : autoSaveState === "saved" ? (
+              <>
+                <CheckCircle2
+                  size={12}
+                  className="text-[var(--cb-up)]"
+                  aria-hidden="true"
+                />
+                <span>
+                  Draft auto-saved{lastSavedLabel ? ` · ${lastSavedLabel}` : ""}
+                </span>
+              </>
+            ) : autoSaveState === "local-only" ? (
+              <>
+                <Cloud size={12} className="cb-muted" aria-hidden="true" />
+                <span>
+                  {articleStatus === "PUBLISHED" || articleStatus === "SCHEDULED"
+                    ? `Edits saved locally${lastSavedLabel ? ` · ${lastSavedLabel}` : ""} (click Save Changes to push live)`
+                    : `Auto-saved locally${lastSavedLabel ? ` · ${lastSavedLabel}` : ""}`}
+                </span>
+              </>
+            ) : autoSaveState === "error" ? (
+              <span className="text-[var(--cb-down)]">
+                Saved locally (server retry pending)
+              </span>
+            ) : (
+              <span className="cb-faint">Auto-save ready</span>
+            )}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 text-xs">
+          {(mode === "edit" || createdArticleId) && (
             <span className="cb-well rounded-full px-3 py-1 font-semibold">
               Status: {articleStatus}
             </span>
-            {articleStatus === "PUBLISHED" && (
-              <Link
-                href={`/articles/${category}/${computedSlug}`}
-                className="cb-btn cb-btn-sm"
-              >
-                <Eye size={13} aria-hidden="true" />
-                View Live Story
-              </Link>
-            )}
-          </div>
-        )}
+          )}
+          {articleStatus === "PUBLISHED" && (mode === "edit" || createdArticleId) && (
+            <Link
+              href={`/articles/${category}/${computedSlug}`}
+              className="cb-btn cb-btn-sm"
+            >
+              <Eye size={13} aria-hidden="true" />
+              View Live Story
+            </Link>
+          )}
+        </div>
       </div>
+
+      {restoredDraftNotice && (
+        <div
+          className="cb-pane flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+          style={{
+            borderColor: "var(--cb-primary)",
+            background: "var(--cb-primary-soft)",
+          }}
+        >
+          <span className="font-semibold text-[var(--cb-primary-ink)]">
+            {restoredDraftNotice.fromLocalOverride
+              ? `Unsaved edits restored (${new Date(restoredDraftNotice.savedAt).toLocaleString()}) — continue right where you left off.`
+              : `Auto-saved draft resumed (${new Date(restoredDraftNotice.savedAt).toLocaleString()}).`}
+          </span>
+          <button
+            type="button"
+            onClick={handleDiscardRestoredDraft}
+            className="cb-btn cb-btn-sm"
+          >
+            <RotateCcw size={12} aria-hidden="true" />
+            {restoredDraftNotice.fromLocalOverride
+              ? "Revert to Server Version"
+              : "Discard Draft & Start Blank"}
+          </button>
+        </div>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-12">
         {/* Left Main Editor */}
@@ -1039,6 +1848,7 @@ export function ArticleComposerForm({
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
+                placeholder="Write a clear, engaging headline..."
                 className="cb-input !h-12 font-serif !text-xl font-semibold"
               />
             </div>
@@ -1055,6 +1865,7 @@ export function ArticleComposerForm({
                 type="text"
                 value={subtitle}
                 onChange={(e) => setSubtitle(e.target.value)}
+                placeholder="Optional subheadline summarizing the key angle..."
                 className="cb-input text-[13.5px]"
               />
             </div>
