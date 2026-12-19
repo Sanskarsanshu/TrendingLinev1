@@ -1,4 +1,5 @@
-import { Inject, Injectable, Logger } from "@nestjs/common";
+import { Inject, Injectable, Logger, Optional } from "@nestjs/common";
+import { PushNotificationsService } from "../../modules/push-notifications/push-notifications.service";
 import { NotificationsService } from "../../notifications/notifications.service";
 import { PrismaService } from "../../prisma/prisma.service";
 
@@ -21,6 +22,9 @@ export class GovtJobsNotificationService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(NotificationsService)
     private readonly notificationsService: NotificationsService,
+    @Optional()
+    @Inject(PushNotificationsService)
+    private readonly pushNotifications?: PushNotificationsService,
   ) {}
 
   mapNoticeTypeToAlertEvent(noticeType: string): GovtAlertEventType {
@@ -142,6 +146,16 @@ export class GovtJobsNotificationService {
           `Govt alert skipped for ${recipientUserId}: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
+    }
+
+    if (deliveredCount > 0) {
+      void this.pushNotifications?.dispatchGovtAlertPush(recipientIds, {
+        noticeId: input.noticeId,
+        slug: input.slug,
+        title: input.title,
+        department: input.department,
+        revisionNumber: input.revisionNumber,
+      });
     }
 
     return { deliveredCount, skippedDuplicates };

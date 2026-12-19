@@ -3,11 +3,13 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
   UnauthorizedException,
 } from "@nestjs/common";
 import type { EmailJobStatus, Prisma } from "@trendinglines/database";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { loadEnv } from "../config/env";
+import { PushNotificationsService } from "../modules/push-notifications/push-notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 
 export interface SubscriberCandidate {
@@ -124,6 +126,9 @@ export class NotificationsService {
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Optional()
+    @Inject(PushNotificationsService)
+    private readonly pushNotifications?: PushNotificationsService,
   ) {}
 
   async createNotification(input: {
@@ -284,7 +289,7 @@ export class NotificationsService {
         where: { id: outbox.aggregateId, status: "PUBLISHED", deletedAt: null },
         include: {
           author: { select: { id: true, name: true } },
-          primaryCategory: { select: { id: true, name: true } },
+          primaryCategory: { select: { id: true, name: true, slug: true } },
           extraCategories: { select: { categoryId: true } },
         },
       });
@@ -346,6 +351,25 @@ export class NotificationsService {
           where: { id: outbox.id },
           data: { status: "PROCESSED", processedAt: new Date() },
         });
+        if ((article as { isBreaking?: boolean }).isBreaking) {
+          void this.pushNotifications?.dispatchArticlePublished({
+            id: article.id,
+            title: article.title,
+            slug: (article as { slug?: string }).slug ?? article.id,
+            authorId: article.authorId,
+            isBreaking: true,
+            primaryCategoryId: article.primaryCategoryId,
+            primaryCategory: {
+              id: article.primaryCategory.id,
+              name: article.primaryCategory.name,
+              slug:
+                (article.primaryCategory as { slug?: string }).slug ??
+                "news",
+            },
+            extraCategories: article.extraCategories,
+            author: article.author,
+          });
+        }
         return { notificationsCreated: 0, emailJobsCreated: 0 };
       }
 
@@ -359,7 +383,7 @@ export class NotificationsService {
           this.prisma.notificationPreference.findMany({
             where: {
               userId: { in: recipientIds },
-              notificationType: "ARTICLE_PUBLISHED",
+              notificationType: { in: ["ARTICLE_PUBLISHED", "ALL"] },
             },
           }),
           this.prisma.emailSuppression.findMany({
@@ -386,10 +410,13 @@ export class NotificationsService {
 
       const prefMap = new Map<string, { enabled: boolean; frequency: string }>();
       for (const pref of preferences) {
-        prefMap.set(`${pref.userId}:${pref.channel}`, {
-          enabled: pref.enabled,
-          frequency: pref.frequency,
-        });
+        const key = `${pref.userId}:${pref.channel}`;
+        if (pref.notificationType === "ARTICLE_PUBLISHED" || !prefMap.has(key)) {
+          prefMap.set(key, {
+            enabled: pref.enabled,
+            frequency: pref.frequency,
+          });
+        }
       }
 
       const suppressedSet = new Set(suppressions.map((s) => s.email.toLowerCase()));
@@ -447,6 +474,23 @@ export class NotificationsService {
       await this.prisma.outboxEvent.update({
         where: { id: outbox.id },
         data: { status: "PROCESSED", processedAt: new Date() },
+      });
+
+      void this.pushNotifications?.dispatchArticlePublished({
+        id: article.id,
+        title: article.title,
+        slug: (article as { slug?: string }).slug ?? article.id,
+        authorId: article.authorId,
+        isBreaking: Boolean((article as { isBreaking?: boolean }).isBreaking),
+        primaryCategoryId: article.primaryCategoryId,
+        primaryCategory: {
+          id: article.primaryCategory.id,
+          name: article.primaryCategory.name,
+          slug:
+            (article.primaryCategory as { slug?: string }).slug ?? "news",
+        },
+        extraCategories: article.extraCategories,
+        author: article.author,
       });
 
       return { notificationsCreated, emailJobsCreated };

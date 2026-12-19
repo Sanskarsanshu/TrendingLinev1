@@ -171,6 +171,15 @@ export class AdminController {
     return this.adminService.listArticles(page, limit, status);
   }
 
+  @Post("articles/distribute")
+  @HttpCode(HttpStatus.OK)
+  distributeArticles(
+    @CurrentUser() admin: AuthenticatedPrincipal,
+    @Req() req: Request,
+  ) {
+    return this.adminService.distributeArticlesByRbac(admin.id, req.ip);
+  }
+
   @Patch("articles/:id")
   updateArticle(
     @Param("id", ParseUUIDPipe) id: string,

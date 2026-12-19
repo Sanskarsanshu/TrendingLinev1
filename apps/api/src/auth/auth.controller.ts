@@ -122,10 +122,18 @@ export class AuthController {
     @CurrentUser() user: AuthenticatedPrincipal,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
+    @Body() body?: { pushEndpoint?: unknown },
   ) {
-    const out = await this.authService.logoutSession(user.sessionId, user.id, {
-      ip: req.ip,
-    });
+    const pushEndpoint =
+      typeof body?.pushEndpoint === "string" && body.pushEndpoint.trim()
+        ? body.pushEndpoint.trim()
+        : undefined;
+    const out = await this.authService.logoutSession(
+      user.sessionId,
+      user.id,
+      { ip: req.ip },
+      pushEndpoint,
+    );
     this.clearAuthCookies(res);
     return out;
   }

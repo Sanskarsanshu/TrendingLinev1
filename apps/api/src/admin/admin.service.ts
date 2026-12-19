@@ -15,6 +15,8 @@ import {
   normalizePagination,
 } from "../common/utils/pagination";
 import { loadEnv } from "../config/env";
+import { planRbacArticleDistribution } from "../editor/article-distribution";
+import { PushNotificationsService } from "../modules/push-notifications/push-notifications.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import type {
@@ -40,6 +42,9 @@ export class AdminService {
     @Optional()
     @Inject(NotificationsService)
     private readonly notificationsService?: NotificationsService,
+    @Optional()
+    @Inject(PushNotificationsService)
+    private readonly pushNotifications?: PushNotificationsService,
   ) {}
 
   async createEditor(
@@ -678,7 +683,101 @@ export class AdminService {
       });
     }
 
+    if (
+      this.pushNotifications &&
+      updated.status === "PUBLISHED" &&
+      dto.isBreaking === true &&
+      !existing.isBreaking
+    ) {
+      const cat = await this.prisma.category.findUnique({
+        where: { id: updated.primaryCategoryId },
+        select: { slug: true, name: true },
+      });
+      void this.pushNotifications.dispatchBreakingNews({
+        id: updated.id,
+        title: updated.title,
+        slug: updated.slug,
+        authorId: updated.authorId,
+        primaryCategory: {
+          slug: cat?.slug ?? "news",
+          name: cat?.name ?? "News",
+        },
+      });
+    }
+
     return updated;
+  }
+
+  async distributeArticlesByRbac(adminId: string, ip?: string | null) {
+    const [editors, articles] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { role: "EDITOR", status: "ACTIVE", deletedAt: null },
+        orderBy: { createdAt: "asc" },
+        select: {
+          id: true,
+          name: true,
+          editorCategoryAssignments: {
+            select: { categoryId: true },
+          },
+        },
+      }),
+      this.prisma.article.findMany({
+        where: { deletedAt: null },
+        orderBy: [{ publishedAt: "desc" }, { createdAt: "asc" }],
+        select: {
+          id: true,
+          title: true,
+          primaryCategoryId: true,
+          authorId: true,
+        },
+      }),
+    ]);
+
+    const plan = planRbacArticleDistribution(
+      editors.map((e) => ({
+        id: e.id,
+        name: e.name,
+        assignedCategoryIds: e.editorCategoryAssignments.map(
+          (a) => a.categoryId,
+        ),
+      })),
+      articles,
+    );
+
+    const toUpdate = plan.assignments.filter(
+      (a) => a.fromAuthorId !== a.toAuthorId,
+    );
+
+    if (toUpdate.length > 0) {
+      await this.prisma.$transaction(
+        toUpdate.map((a) =>
+          this.prisma.article.update({
+            where: { id: a.articleId },
+            data: { authorId: a.toAuthorId },
+          }),
+        ),
+      );
+    }
+
+    await this.auditService.record({
+      actorId: adminId,
+      action: "ARTICLES_RBAC_DISTRIBUTED",
+      entityType: "Article",
+      entityId: adminId,
+      metadata: {
+        reassignedCount: plan.reassignedCount,
+        totalsByEditor: plan.totalsByEditor,
+        unassignedCount: plan.unassigned.length,
+      },
+      ip,
+    });
+
+    return {
+      totalArticles: articles.length,
+      reassignedCount: plan.reassignedCount,
+      totalsByEditor: plan.totalsByEditor,
+      unassigned: plan.unassigned,
+    };
   }
 
   async restoreArticleRevision(

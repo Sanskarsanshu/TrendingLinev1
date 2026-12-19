@@ -16,6 +16,7 @@ const cspDirectives = [
   `media-src 'self' https://d8j0ntlcm91z4.cloudfront.net https://d2ol7oe51mr4n9.cloudfront.net ${apiOrigin}`,
   "font-src 'self' data: https://fonts.gstatic.com",
   `connect-src 'self' ${apiOrigin} https:`,
+  "worker-src 'self'",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -42,6 +43,19 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@trendinglines/shared-types"],
   async headers() {
     return [
+      {
+        source: "/sw.js",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-cache, no-store, must-revalidate",
+          },
+          {
+            key: "Service-Worker-Allowed",
+            value: "/",
+          },
+        ],
+      },
       {
         source: "/(.*)",
         headers: [

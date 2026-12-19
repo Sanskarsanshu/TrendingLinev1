@@ -409,10 +409,11 @@ export const apiClient = {
       const res = await rawFetch<AuthMeResponse>("/auth/me");
       return res.data;
     },
-    async logout() {
+    async logout(pushEndpoint?: string) {
       try {
         await rawFetch<unknown>("/auth/logout", {
           method: "POST",
+          body: pushEndpoint ? { pushEndpoint } : undefined,
           includeCsrf: true,
           skipAuthRefresh: true,
         });
@@ -1369,7 +1370,88 @@ export const apiClient = {
         })
       ).data,
   },
+
+  push: {
+    config: async () =>
+      (
+        await rawFetch<{ enabled: boolean; publicKey: string | null }>(
+          "/push/config",
+          { skipAuthRefresh: true },
+        )
+      ).data,
+    subscribe: async (payload: {
+      subscription: {
+        endpoint: string;
+        expirationTime?: number | null;
+        keys: { p256dh: string; auth: string };
+      };
+      deviceLabel?: string;
+    }) =>
+      (
+        await rawFetch<{
+          subscribed: boolean;
+          device: PushSubscriptionDeviceView;
+        }>("/push/subscribe", {
+          method: "POST",
+          body: payload,
+        })
+      ).data,
+    unsubscribe: async (endpoint: string) =>
+      (
+        await rawFetch<{ unsubscribed: boolean }>("/push/unsubscribe", {
+          method: "DELETE",
+          body: { endpoint },
+        })
+      ).data,
+    status: async () =>
+      (await rawFetch<PushStatusData>("/push/status")).data,
+    updatePreferences: async (payload: Partial<PushPreferenceState>) =>
+      (
+        await rawFetch<PushPreferenceState>("/push/preferences", {
+          method: "PATCH",
+          body: payload,
+        })
+      ).data,
+    removeDevice: async (id: string) =>
+      (
+        await rawFetch<{ removed: boolean }>(`/push/devices/${id}`, {
+          method: "DELETE",
+        })
+      ).data,
+    removeAllDevices: async () =>
+      (
+        await rawFetch<{ removedCount: number }>("/push/devices", {
+          method: "DELETE",
+        })
+      ).data,
+  },
 };
+
+export interface PushPreferenceState {
+  pushEnabled: boolean;
+  emailEnabled: boolean;
+  inAppEnabled: boolean;
+  breakingNewsEnabled: boolean;
+  articlePublishedEnabled: boolean;
+  categoryUpdatesEnabled: boolean;
+  weeklyDigestEnabled: boolean;
+}
+
+export interface PushSubscriptionDeviceView {
+  id: string;
+  deviceLabel: string;
+  isActive: boolean;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
+
+export interface PushStatusData {
+  serverConfigured: boolean;
+  enabled: boolean;
+  deviceCount: number;
+  devices: PushSubscriptionDeviceView[];
+  preferences: PushPreferenceState;
+}
 
 export interface GovtNoticeItem {
   id: string;

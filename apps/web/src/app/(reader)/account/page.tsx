@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { EditorialImage } from "@/components/reader/EditorialImage";
+import { NotificationSettingsPanel } from "@/components/reader/NotificationSettingsPanel";
 import { Button } from "@/components/ui/Button";
 import { useAuth } from "@/components/shared/AuthProvider";
 import {
@@ -32,6 +33,20 @@ export default function ReaderAccountPage() {
   const { user, oauthAccounts, isAuthenticated, logout } = useAuth();
   const googleLink = oauthAccounts.find((o) => o.provider === "google") ?? null;
   const [tab, setTab] = React.useState<Tab>("interests");
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const requested = new URLSearchParams(window.location.search).get("tab");
+    if (
+      requested === "interests" ||
+      requested === "subscriptions" ||
+      requested === "bookmarks" ||
+      requested === "notifications" ||
+      requested === "security"
+    ) {
+      setTab(requested);
+    }
+  }, []);
   const [categories, setCategories] = React.useState(CATEGORIES);
   const [sessionsCount, setSessionsCount] = React.useState<number>(1);
   const [securityFeedback, setSecurityFeedback] = React.useState<string | null>(
@@ -572,7 +587,13 @@ export default function ReaderAccountPage() {
       )}
 
       {tab === "notifications" && (
-        <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
+        <div className="space-y-6">
+          <NotificationSettingsPanel
+            isAuthenticated={isAuthenticated}
+            isReaderRole={user?.role === "READER"}
+          />
+
+          <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-bold text-[var(--text-primary)]">
@@ -669,6 +690,7 @@ export default function ReaderAccountPage() {
             </div>
           )}
         </section>
+        </div>
       )}
 
       {tab === "security" && (

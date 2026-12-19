@@ -539,6 +539,9 @@ export class ReaderService {
         where: { session: { userId }, revokedAt: null },
         data: { revokedAt: now },
       });
+      await tx.pushSubscription?.deleteMany?.({
+        where: { readerId: userId },
+      });
       await tx.auditLog.create({
         data: {
           actorId: userId,

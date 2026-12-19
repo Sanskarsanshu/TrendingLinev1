@@ -32,6 +32,12 @@ const envSchema = z.object({
     .string()
     .optional()
     .default("TrendingLines <noreply@trendinglines.local>"),
+  VAPID_PUBLIC_KEY: z.string().optional().default(""),
+  VAPID_PRIVATE_KEY: z.string().optional().default(""),
+  VAPID_SUBJECT: z
+    .string()
+    .optional()
+    .default("mailto:admin@trendinglines.local"),
   ENABLE_BACKGROUND_WORKERS: z.coerce.boolean().optional().default(true),
   UPLOAD_DIR: z.string().optional().default("uploads"),
 });
@@ -59,6 +65,25 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   if (parsed.data.NODE_ENV === "production" && (!rawKey || rawKey.length < 32)) {
     throw new Error(
       "MFA_ENCRYPTION_KEY must be set (>= 32 chars) in production",
+    );
+  }
+
+  const vapidPub = parsed.data.VAPID_PUBLIC_KEY.trim();
+  const vapidPriv = parsed.data.VAPID_PRIVATE_KEY.trim();
+  const vapidSub = parsed.data.VAPID_SUBJECT.trim();
+  if ((vapidPub && !vapidPriv) || (!vapidPub && vapidPriv)) {
+    throw new Error(
+      "Both VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY must be configured together",
+    );
+  }
+  if (
+    vapidPub &&
+    vapidPriv &&
+    !vapidSub.startsWith("mailto:") &&
+    !vapidSub.startsWith("https://")
+  ) {
+    throw new Error(
+      "VAPID_SUBJECT must start with mailto: or https:// when VAPID keys are configured",
     );
   }
 

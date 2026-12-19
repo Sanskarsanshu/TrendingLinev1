@@ -59,6 +59,7 @@ enum ModerationSeverity {
 enum NotificationChannel {
   IN_APP
   EMAIL
+  PUSH
 }
 
 enum NotificationFrequency {
@@ -199,6 +200,7 @@ model User {
   creatorSubscriptions      CreatorSubscription[]      @relation("Subscriber")
   creatorFollowers          CreatorSubscription[]      @relation("Creator")
   notificationPreferences   NotificationPreference[]
+  pushSubscriptions         PushSubscription[]
   notifications             Notification[]
   emailJobs                 EmailJob[]
 
@@ -717,6 +719,27 @@ model NotificationPreference {
 
   @@unique([userId, channel, notificationType])
   @@map("notification_preferences")
+}
+
+model PushSubscription {
+  id             String    @id @default(uuid()) @db.Uuid
+  readerId       String    @map("reader_id") @db.Uuid
+  endpoint       String    @unique
+  p256dh         String
+  auth           String
+  expirationTime DateTime? @map("expiration_time")
+  userAgent      String?   @map("user_agent") @db.VarChar(500)
+  deviceLabel    String?   @map("device_label") @db.VarChar(120)
+  isActive       Boolean   @default(true) @map("is_active")
+  lastUsedAt     DateTime? @map("last_used_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  reader User @relation(fields: [readerId], references: [id], onDelete: Cascade)
+
+  @@index([readerId])
+  @@index([readerId, isActive])
+  @@map("push_subscriptions")
 }
 
 model Notification {

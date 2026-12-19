@@ -634,7 +634,12 @@ export class AuthService {
     };
   }
 
-  async logoutSession(sessionId: string, actorId: string, meta: RequestMetadata) {
+  async logoutSession(
+    sessionId: string,
+    actorId: string,
+    meta: RequestMetadata,
+    pushEndpoint?: string,
+  ) {
     await this.prisma.$transaction(async (tx) => {
       await tx.session.update({
         where: { id: sessionId },
@@ -644,6 +649,12 @@ export class AuthService {
         where: { sessionId, revokedAt: null },
         data: { revokedAt: new Date() },
       });
+      if (pushEndpoint) {
+        await tx.pushSubscription?.updateMany?.({
+          where: { readerId: actorId, endpoint: pushEndpoint, isActive: true },
+          data: { isActive: false },
+        });
+      }
     });
 
     await this.auditService.record({
@@ -675,6 +686,10 @@ export class AuthService {
           data: { revokedAt: new Date() },
         });
       }
+      await tx.pushSubscription?.updateMany?.({
+        where: { readerId: userId, isActive: true },
+        data: { isActive: false },
+      });
     });
 
     await this.auditService.record({

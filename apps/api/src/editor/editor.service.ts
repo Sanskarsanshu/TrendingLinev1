@@ -20,6 +20,7 @@ import {
   normalizePagination,
 } from "../common/utils/pagination";
 import { MediaStorageService } from "../media/media-storage.service";
+import { PushNotificationsService } from "../modules/push-notifications/push-notifications.service";
 import { NotificationsService } from "../notifications/notifications.service";
 import { PrismaService } from "../prisma/prisma.service";
 import type {
@@ -44,6 +45,9 @@ export class EditorService {
     @Optional()
     @Inject(MediaStorageService)
     private readonly mediaStorage?: MediaStorageService,
+    @Optional()
+    @Inject(PushNotificationsService)
+    private readonly pushNotifications?: PushNotificationsService,
   ) {}
 
   assertCategoryScope(
@@ -414,6 +418,28 @@ export class EditorService {
       metadata: { changeSummary: dto.changeSummary ?? "Article updated" },
       ip,
     });
+
+    if (
+      updated.status === "PUBLISHED" &&
+      dto.isBreaking === true &&
+      !existing.isBreaking &&
+      this.pushNotifications
+    ) {
+      const cat = await this.prisma.category.findUnique({
+        where: { id: updated.primaryCategoryId },
+        select: { slug: true, name: true },
+      });
+      void this.pushNotifications.dispatchBreakingNews({
+        id: updated.id,
+        title: updated.title,
+        slug: updated.slug,
+        authorId: updated.authorId,
+        primaryCategory: {
+          slug: cat?.slug ?? "news",
+          name: cat?.name ?? "News",
+        },
+      });
+    }
 
     return updated;
   }

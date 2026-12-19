@@ -9,6 +9,7 @@ import {
   type AuthUserSummary,
   type LoginResponse,
 } from "@/lib/api-client";
+import { getCurrentBrowserSubscription } from "@/lib/web-push";
 
 interface AuthContextValue {
   user: AuthUserSummary | null;
@@ -131,8 +132,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = React.useCallback(async () => {
+    let pushEndpoint: string | undefined;
     try {
-      await apiClient.auth.logout();
+      const sub = await getCurrentBrowserSubscription();
+      if (sub) {
+        pushEndpoint = sub.endpoint;
+        await apiClient.auth.logout(pushEndpoint);
+        await sub.unsubscribe().catch(() => false);
+      } else {
+        await apiClient.auth.logout();
+      }
     } catch {
       // Session may already be revoked (e.g. after logout-all or account anonymization)
     } finally {

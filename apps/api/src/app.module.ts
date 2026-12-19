@@ -15,6 +15,7 @@ import { HealthController } from "./health/health.controller";
 import { EmailModule } from "./email/email.module";
 import { GovtJobsModule } from "./govt-jobs/govt-jobs.module";
 import { MediaModule } from "./media/media.module";
+import { PushNotificationsModule } from "./modules/push-notifications/push-notifications.module";
 import { NotificationsModule } from "./notifications/notifications.module";
 import { PrismaModule } from "./prisma/prisma.module";
 import { ReaderModule } from "./reader/reader.module";
@@ -30,6 +31,7 @@ import { WorkersModule } from "./workers/workers.module";
     ContentModule,
     CommentsModule,
     NotificationsModule,
+    PushNotificationsModule,
     GovtJobsModule,
     ReaderModule,
     EditorModule,

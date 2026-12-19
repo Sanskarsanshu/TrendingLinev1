@@ -52,7 +52,18 @@ async function bootstrap(): Promise<void> {
   app.use("/api/v1/auth/login", authRateLimit);
   app.use("/api/v1/auth/register", authRateLimit);
   app.use("/api/v1/auth/forgot-password", authRateLimit);
+  app.use("/api/v1/auth/register", authRateLimit);
   app.use("/api/v1/email/test", authRateLimit);
+
+  const pushRateLimit = createRateLimiter({
+    windowMs: 60_000,
+    max: 30,
+    keyPrefix: "push",
+  });
+  app.use("/api/v1/push/subscribe", pushRateLimit);
+  app.use("/api/v1/push/unsubscribe", pushRateLimit);
+  app.use("/api/v1/push/preferences", pushRateLimit);
+  app.use("/api/v1/push/devices", pushRateLimit);
 
   app.useGlobalFilters(new HttpExceptionFilter());
   app.useGlobalInterceptors(new ResponseInterceptor());

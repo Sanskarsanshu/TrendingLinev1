@@ -1,5 +1,6 @@
 import { ForbiddenException } from "@nestjs/common";
 import { describe, expect, it, vi } from "vitest";
+import { planRbacArticleDistribution } from "../src/editor/article-distribution";
 import { EditorService } from "../src/editor/editor.service";
 import type { AuditService } from "../src/audit/audit.service";
 import { PasswordService } from "../src/common/crypto/password.service";
@@ -172,5 +173,61 @@ describe("EditorService Scope & Outbox Invariants", () => {
     expect(notifications.processArticlePublishedEvent).toHaveBeenCalledWith(
       "outbox-10",
     );
+  });
+
+  it("distributes articles 50/50 across two editors while strictly respecting category RBAC permissions (no Health on Tech-only editor)", () => {
+    const editors = [
+      { id: "ed-anjali", name: "Anjali Mishra", assignedCategoryIds: ["cat-tech"] },
+      {
+        id: "ed-sanshu",
+        name: "sanshu",
+        assignedCategoryIds: [
+          "cat-tech",
+          "cat-health",
+          "cat-business",
+          "cat-politics",
+          "cat-world",
+          "cat-science",
+          "cat-sports",
+          "cat-arts",
+        ],
+      },
+    ];
+
+    const articles = [
+      ...Array.from({ length: 8 }, (_, idx) => ({
+        id: `t-${idx}`,
+        title: `Tech Article ${idx}`,
+        primaryCategoryId: "cat-tech",
+        authorId: "admin-1",
+      })),
+      { id: "h-1", title: "Health 1", primaryCategoryId: "cat-health", authorId: "ed-anjali" },
+      { id: "h-2", title: "Health 2", primaryCategoryId: "cat-health", authorId: "admin-1" },
+      { id: "b-1", title: "Business 1", primaryCategoryId: "cat-business", authorId: "admin-1" },
+      { id: "p-1", title: "Politics 1", primaryCategoryId: "cat-politics", authorId: "admin-1" },
+      { id: "w-1", title: "World 1", primaryCategoryId: "cat-world", authorId: "admin-1" },
+      { id: "sc-1", title: "Science 1", primaryCategoryId: "cat-science", authorId: "admin-1" },
+      { id: "sp-1", title: "Sports 1", primaryCategoryId: "cat-sports", authorId: "admin-1" },
+      { id: "ar-1", title: "Arts 1", primaryCategoryId: "cat-arts", authorId: "admin-1" },
+    ];
+
+    const plan = planRbacArticleDistribution(editors, articles);
+
+    expect(plan.unassigned).toHaveLength(0);
+    expect(plan.totalsByEditor["ed-anjali"]).toBe(8);
+    expect(plan.totalsByEditor["ed-sanshu"]).toBe(8);
+
+    const anjaliCats = new Set(
+      plan.assignments
+        .filter((a) => a.toAuthorId === "ed-anjali")
+        .map((a) => a.primaryCategoryId),
+    );
+    expect(anjaliCats).toEqual(new Set(["cat-tech"]));
+
+    // Health articles are strictly assigned to sanshu, never Anjali
+    const healthOwners = plan.assignments
+      .filter((a) => a.primaryCategoryId === "cat-health")
+      .map((a) => a.toAuthorId);
+    expect(healthOwners).toEqual(["ed-sanshu", "ed-sanshu"]);
   });
 });
