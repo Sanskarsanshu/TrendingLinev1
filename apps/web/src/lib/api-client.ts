@@ -952,7 +952,7 @@ export const apiClient = {
           body: { scheduledAt },
         })
       ).data,
-    listComments: (status?: string) =>
+    listComments: (status?: string, limit = 50) =>
       rawFetch<
         Array<{
           id: string;
@@ -981,7 +981,9 @@ export const apiClient = {
           }>;
           _count: { reports: number; likes: number };
         }>
-      >(`/editor/comments${status ? `?status=${encodeURIComponent(status)}` : ""}`),
+      >(
+        `/editor/comments?limit=${limit}${status ? `&status=${encodeURIComponent(status)}` : ""}`,
+      ),
     moderateComment: async (
       id: string,
       payload: { status: "VISIBLE" | "HIDDEN" | "REMOVED"; reason: string },

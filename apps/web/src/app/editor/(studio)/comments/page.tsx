@@ -37,6 +37,7 @@ interface ScopedCommentRow {
   status: "VISIBLE" | "HIDDEN" | "PENDING" | "REMOVED";
   content: string;
   createdAt: string;
+  createdAtIso: string;
   likes: number;
   flags: number;
   parentAuthorName?: string;
@@ -58,6 +59,17 @@ const initialsOf = (name: string) =>
     .map((w) => w.charAt(0).toUpperCase())
     .join("");
 
+const isTodayLocal = (isoDate: string): boolean => {
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return false;
+  const now = new Date();
+  return (
+    parsed.getFullYear() === now.getFullYear() &&
+    parsed.getMonth() === now.getMonth() &&
+    parsed.getDate() === now.getDate()
+  );
+};
+
 export default function EditorCommentsPage() {
   const { isAuthenticated } = useAuth();
   const { toast, setPendingCommentsCount } = useEditorStudio();
@@ -65,7 +77,7 @@ export default function EditorCommentsPage() {
   const [comments, setComments] = React.useState<ScopedCommentRow[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [filter, setFilter] = React.useState<
-    "ALL" | "VISIBLE" | "FLAGGED" | "HIDDEN" | "REMOVED"
+    "ALL" | "NEW" | "VISIBLE" | "FLAGGED" | "HIDDEN" | "REMOVED"
   >("ALL");
   const [search, setSearch] = React.useState("");
   const [replyOpenId, setReplyOpenId] = React.useState<string | null>(null);
@@ -101,6 +113,7 @@ export default function EditorCommentsPage() {
           status: c.status as ScopedCommentRow["status"],
           content: c.content,
           createdAt: new Date(c.createdAt).toLocaleString(),
+          createdAtIso: c.createdAt,
           likes: c._count.likes,
           flags: c._count.reports,
           parentAuthorName: c.parent?.user?.name,
@@ -134,6 +147,7 @@ export default function EditorCommentsPage() {
   const filterCounts = React.useMemo(
     () => ({
       ALL: comments.length,
+      NEW: comments.filter((c) => isTodayLocal(c.createdAtIso)).length,
       VISIBLE: comments.filter((c) => c.status === "VISIBLE").length,
       FLAGGED: comments.filter((c) => c.flags > 0).length,
       HIDDEN: comments.filter((c) => c.status === "HIDDEN").length,
@@ -146,9 +160,11 @@ export default function EditorCommentsPage() {
     const statusOk =
       filter === "ALL"
         ? true
-        : filter === "FLAGGED"
-          ? c.flags > 0
-          : c.status === filter;
+        : filter === "NEW"
+          ? isTodayLocal(c.createdAtIso)
+          : filter === "FLAGGED"
+            ? c.flags > 0
+            : c.status === filter;
     const searchOk =
       !search.trim() ||
       c.content.toLowerCase().includes(search.toLowerCase()) ||
@@ -254,6 +270,7 @@ export default function EditorCommentsPage() {
           label="Comment moderation status"
           items={[
             { id: "ALL", label: "All" },
+            { id: "NEW", label: "New" },
             { id: "VISIBLE", label: "Visible" },
             { id: "FLAGGED", label: "Flagged" },
             { id: "HIDDEN", label: "Hidden" },
@@ -263,7 +280,7 @@ export default function EditorCommentsPage() {
           value={filter}
           onChange={(f) =>
             setFilter(
-              f as "ALL" | "VISIBLE" | "FLAGGED" | "HIDDEN" | "REMOVED",
+              f as "ALL" | "NEW" | "VISIBLE" | "FLAGGED" | "HIDDEN" | "REMOVED",
             )
           }
         />
@@ -294,7 +311,9 @@ export default function EditorCommentsPage() {
           <div className="cb-pane cb-faint p-10 text-center text-sm">
             {comments.length === 0
               ? "No comments on your articles yet."
-              : "No comments match the selected moderation filter."}
+              : filter === "NEW"
+                ? "No comments posted today."
+                : "No comments match the selected moderation filter."}
           </div>
         ) : (
           visibleRows.map((cmt, idx) => (
@@ -326,6 +345,17 @@ export default function EditorCommentsPage() {
                       <span className="rounded px-1.5 py-0.5 text-[10px] font-bold bg-[var(--cb-well)] cb-muted">
                         {cmt.authorRole}
                       </span>
+                      {isTodayLocal(cmt.createdAtIso) && (
+                        <span
+                          className="rounded px-1.5 py-0.5 text-[10px] font-bold"
+                          style={{
+                            background: "var(--cb-up-soft)",
+                            color: "var(--cb-up)",
+                          }}
+                        >
+                          NEW · TODAY
+                        </span>
+                      )}
                       <span className="cb-faint text-xs font-normal">
                         · {cmt.createdAt} ·{" "}
                         <span className="inline-flex items-center gap-1">

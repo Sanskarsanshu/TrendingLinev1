@@ -682,7 +682,7 @@ export class EditorService {
     principal: AuthenticatedPrincipal,
     query: { status?: string; articleId?: string; page?: string; limit?: string },
   ) {
-    const pagination = normalizePagination(query.page, query.limit);
+    const pagination = normalizePagination(query.page, query.limit, 100, 50);
 
     const where: Prisma.CommentWhereInput = {
       deletedAt: null,
