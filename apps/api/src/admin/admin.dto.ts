@@ -78,9 +78,34 @@ export const ResolveModerationCaseSchema = z.object({
   status: z.enum(MODERATION_CASE_STATUSES),
   resolution: z.string().trim().max(2000).optional(),
   notes: z.string().trim().max(1000).optional(),
+  enforcementAction: z
+    .enum([
+      "NONE",
+      "HIDE_COMMENT",
+      "REMOVE_COMMENT",
+      "SUSPEND_READER_14D",
+      "BAN_READER",
+    ])
+    .optional(),
 });
 export type ResolveModerationCaseDto = z.infer<
   typeof ResolveModerationCaseSchema
+>;
+
+export const ResolveCommentReportSchema = z.object({
+  action: z.enum(["HIDE_COMMENT", "REMOVE_COMMENT", "DISMISS"]),
+  notes: z.string().trim().max(1000).optional(),
+});
+export type ResolveCommentReportDto = z.infer<
+  typeof ResolveCommentReportSchema
+>;
+
+export const ResolveArticleReportSchema = z.object({
+  action: z.enum(["UNPUBLISH_ARTICLE", "MARK_REVIEWED", "DISMISS"]),
+  notes: z.string().trim().max(1000).optional(),
+});
+export type ResolveArticleReportDto = z.infer<
+  typeof ResolveArticleReportSchema
 >;
 
 export const CreateAdvertisementSchema = z.object({

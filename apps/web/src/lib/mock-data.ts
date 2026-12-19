@@ -82,6 +82,7 @@ export interface CommentFixture {
   id: string;
   articleId: string;
   articleTitle: string;
+  authorId?: string;
   authorName: string;
   authorRole: "READER" | "EDITOR" | "SUPER_ADMIN";
   status: CommentStatus;

@@ -1,16 +1,21 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
   Check,
+  ExternalLink,
   EyeOff,
   Flag,
+  Heart,
   MessageSquareReply,
   Search,
   Send,
+  Trash2,
 } from "lucide-react";
 import { useAuth } from "@/components/shared/AuthProvider";
+import { triggerNotificationsSync } from "@/components/shared/useNotifications";
 import {
   CorbelAvatar,
   CorbelSegmented,
@@ -18,7 +23,32 @@ import {
 } from "@/components/ui/corbel-sales-dashboard";
 import { useEditorStudio } from "@/components/editor/EditorStudioContext";
 import { apiClient, ApiClientError } from "@/lib/api-client";
-import { COMMENTS_FIXTURE, type CommentFixture } from "@/lib/mock-data";
+
+interface ScopedCommentRow {
+  id: string;
+  articleId: string;
+  articleTitle: string;
+  articleSlug: string;
+  categorySlug: string;
+  authorId: string;
+  authorName: string;
+  authorEmail: string;
+  authorRole: "READER" | "EDITOR" | "SUPER_ADMIN";
+  status: "VISIBLE" | "HIDDEN" | "PENDING" | "REMOVED";
+  content: string;
+  createdAt: string;
+  likes: number;
+  flags: number;
+  parentAuthorName?: string;
+  parentContent?: string;
+  reports: Array<{
+    id: string;
+    reason: string;
+    details: string | null;
+    status: string;
+    reporterName: string;
+  }>;
+}
 
 const initialsOf = (name: string) =>
   name
@@ -32,67 +62,93 @@ export default function EditorCommentsPage() {
   const { isAuthenticated } = useAuth();
   const { toast, setPendingCommentsCount } = useEditorStudio();
 
-  const [comments, setComments] = React.useState<
-    Array<CommentFixture & { authorId?: string }>
-  >(COMMENTS_FIXTURE);
+  const [comments, setComments] = React.useState<ScopedCommentRow[]>([]);
+  const [loading, setLoading] = React.useState(true);
   const [filter, setFilter] = React.useState<
-    "ALL" | "VISIBLE" | "PENDING" | "HIDDEN"
+    "ALL" | "VISIBLE" | "FLAGGED" | "HIDDEN" | "REMOVED"
   >("ALL");
   const [search, setSearch] = React.useState("");
   const [replyOpenId, setReplyOpenId] = React.useState<string | null>(null);
   const [replyText, setReplyText] = React.useState("");
-  const [escalatingFor, setEscalatingFor] = React.useState<
-    (CommentFixture & { authorId?: string }) | null
-  >(null);
+  const [replySubmitting, setReplySubmitting] = React.useState(false);
+  const [escalatingFor, setEscalatingFor] =
+    React.useState<ScopedCommentRow | null>(null);
   const [escalationReason, setEscalationReason] = React.useState(
     "Repeated malicious links",
   );
   const [submittingEscalation, setSubmittingEscalation] = React.useState(false);
 
-  React.useEffect(() => {
-    setPendingCommentsCount(
-      comments.filter((c) => c.status !== "VISIBLE").length,
-    );
-  }, [comments, setPendingCommentsCount]);
+  const loadComments = React.useCallback(async () => {
+    if (!isAuthenticated) {
+      setComments([]);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await apiClient.editor.listComments();
+      setComments(
+        res.data.map((c) => ({
+          id: c.id,
+          articleId: c.article.id,
+          articleTitle: c.article.title,
+          articleSlug: c.article.slug,
+          categorySlug: c.article.primaryCategory?.slug ?? "news",
+          authorId: c.user.id,
+          authorName: c.user.name,
+          authorEmail: c.user.email,
+          authorRole: c.user.role,
+          status: c.status as ScopedCommentRow["status"],
+          content: c.content,
+          createdAt: new Date(c.createdAt).toLocaleString(),
+          likes: c._count.likes,
+          flags: c._count.reports,
+          parentAuthorName: c.parent?.user?.name,
+          parentContent: c.parent?.content,
+          reports: (c.reports ?? []).map((r) => ({
+            id: r.id,
+            reason: r.reason,
+            details: r.details,
+            status: r.status,
+            reporterName: r.reporter.name,
+          })),
+        })),
+      );
+    } catch {
+      setComments([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [isAuthenticated]);
 
   React.useEffect(() => {
-    if (!isAuthenticated) return;
-    apiClient.editor
-      .listComments()
-      .then((res) => {
-        if (res.data.length > 0) {
-          setComments(
-            res.data.map((c) => ({
-              id: c.id,
-              articleId: c.article.id,
-              articleTitle: c.article.title,
-              authorId: c.user.id,
-              authorName: c.user.name,
-              authorRole: c.user.role,
-              status: c.status as CommentFixture["status"],
-              content: c.content,
-              createdAt: new Date(c.createdAt).toLocaleString(),
-              likes: c._count.likes,
-              flags: c._count.reports,
-            })),
-          );
-        }
-      })
-      .catch(() => undefined);
-  }, [isAuthenticated]);
+    void loadComments();
+  }, [loadComments]);
+
+  React.useEffect(() => {
+    setPendingCommentsCount(
+      comments.filter((c) => c.status !== "VISIBLE" || c.flags > 0).length,
+    );
+  }, [comments, setPendingCommentsCount]);
 
   const filterCounts = React.useMemo(
     () => ({
       ALL: comments.length,
       VISIBLE: comments.filter((c) => c.status === "VISIBLE").length,
-      PENDING: comments.filter((c) => c.status === "PENDING").length,
+      FLAGGED: comments.filter((c) => c.flags > 0).length,
       HIDDEN: comments.filter((c) => c.status === "HIDDEN").length,
+      REMOVED: comments.filter((c) => c.status === "REMOVED").length,
     }),
     [comments],
   );
 
   const visibleRows = comments.filter((c) => {
-    const statusOk = filter === "ALL" || c.status === filter;
+    const statusOk =
+      filter === "ALL"
+        ? true
+        : filter === "FLAGGED"
+          ? c.flags > 0
+          : c.status === filter;
     const searchOk =
       !search.trim() ||
       c.content.toLowerCase().includes(search.toLowerCase()) ||
@@ -101,26 +157,38 @@ export default function EditorCommentsPage() {
     return statusOk && searchOk;
   });
 
-  const setStatus = (id: string, status: CommentFixture["status"]) => {
-    setComments((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, status } : c)),
-    );
-    if (
-      isAuthenticated &&
-      !id.startsWith("cmt-") &&
-      (status === "VISIBLE" || status === "HIDDEN")
-    ) {
-      void apiClient.editor
-        .moderateComment(id, {
-          status,
-          reason:
-            status === "HIDDEN"
-              ? "Hidden by Editor"
+  const setStatus = async (
+    id: string,
+    status: "VISIBLE" | "HIDDEN" | "REMOVED",
+  ) => {
+    try {
+      await apiClient.editor.moderateComment(id, {
+        status,
+        reason:
+          status === "HIDDEN"
+            ? "Hidden by Editor"
+            : status === "REMOVED"
+              ? "Removed by Editor"
               : "Approved by Editor",
-        })
-        .catch(() => undefined);
+      });
+      setComments((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, status } : c)),
+      );
+      triggerNotificationsSync();
+      toast(
+        status === "HIDDEN"
+          ? "Comment hidden"
+          : status === "REMOVED"
+            ? "Comment removed"
+            : "Comment approved",
+      );
+    } catch (err) {
+      toast(
+        err instanceof ApiClientError
+          ? err.message
+          : "Could not update comment moderation state.",
+      );
     }
-    toast(status === "HIDDEN" ? "Comment hidden" : "Comment approved");
   };
 
   const submitReply = async (e: React.FormEvent, cmtId: string) => {
@@ -128,22 +196,23 @@ export default function EditorCommentsPage() {
     const content = replyText.trim();
     if (!content) return;
 
-    if (isAuthenticated && !cmtId.startsWith("cmt-")) {
-      try {
-        await apiClient.editor.replyToComment(cmtId, content);
-      } catch (err) {
-        toast(
-          err instanceof ApiClientError
-            ? err.message
-            : "Could not send Editor reply right now.",
-        );
-        return;
-      }
+    setReplySubmitting(true);
+    try {
+      await apiClient.editor.replyToComment(cmtId, content);
+      toast("Editor reply posted & commenter notified");
+      setReplyOpenId(null);
+      setReplyText("");
+      await loadComments();
+      triggerNotificationsSync();
+    } catch (err) {
+      toast(
+        err instanceof ApiClientError
+          ? err.message
+          : "Could not send Editor reply right now.",
+      );
+    } finally {
+      setReplySubmitting(false);
     }
-
-    toast("Editor reply posted & reader notified");
-    setReplyOpenId(null);
-    setReplyText("");
   };
 
   const submitEscalation = async (e: React.FormEvent) => {
@@ -152,19 +221,18 @@ export default function EditorCommentsPage() {
 
     setSubmittingEscalation(true);
     try {
-      if (isAuthenticated && escalatingFor.authorId) {
-        await apiClient.editor.createModerationCase({
-          reportedUserId: escalatingFor.authorId,
-          articleId: escalatingFor.articleId,
-          commentId: escalatingFor.id,
-          reason: escalationReason,
-          severity: "HIGH",
-          description: `Escalated comment: "${escalatingFor.content.slice(0, 180)}"`,
-          evidenceSummary: escalatingFor.content,
-        });
-      }
+      await apiClient.editor.createModerationCase({
+        reportedUserId: escalatingFor.authorId,
+        articleId: escalatingFor.articleId,
+        commentId: escalatingFor.id,
+        reason: escalationReason,
+        severity: "HIGH",
+        description: `Escalated comment on "${escalatingFor.articleTitle}": "${escalatingFor.content.slice(0, 180)}"`,
+        evidenceSummary: escalatingFor.content,
+      });
+      triggerNotificationsSync();
       toast(
-        `Moderation case raised for ${escalatingFor.authorName} (${escalationReason})`,
+        `Moderation escalation sent to Super Admin for ${escalatingFor.authorName}`,
       );
       setEscalatingFor(null);
     } catch (err) {
@@ -180,7 +248,6 @@ export default function EditorCommentsPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Status Filter Pills + Search */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <CorbelSegmented
           tabs
@@ -188,13 +255,16 @@ export default function EditorCommentsPage() {
           items={[
             { id: "ALL", label: "All" },
             { id: "VISIBLE", label: "Visible" },
-            { id: "PENDING", label: "Pending" },
+            { id: "FLAGGED", label: "Flagged" },
             { id: "HIDDEN", label: "Hidden" },
+            { id: "REMOVED", label: "Removed" },
           ]}
           counts={filterCounts}
           value={filter}
           onChange={(f) =>
-            setFilter(f as "ALL" | "VISIBLE" | "PENDING" | "HIDDEN")
+            setFilter(
+              f as "ALL" | "VISIBLE" | "FLAGGED" | "HIDDEN" | "REMOVED",
+            )
           }
         />
 
@@ -215,11 +285,16 @@ export default function EditorCommentsPage() {
         </label>
       </div>
 
-      {/* Moderation Queue Cards */}
       <div className="grid gap-3">
-        {visibleRows.length === 0 ? (
+        {loading ? (
           <div className="cb-pane cb-faint p-10 text-center text-sm">
-            No comments match the selected moderation filter.
+            Loading real comments on your assigned articles...
+          </div>
+        ) : visibleRows.length === 0 ? (
+          <div className="cb-pane cb-faint p-10 text-center text-sm">
+            {comments.length === 0
+              ? "No comments on your articles yet."
+              : "No comments match the selected moderation filter."}
           </div>
         ) : (
           visibleRows.map((cmt, idx) => (
@@ -235,13 +310,28 @@ export default function EditorCommentsPage() {
                     size={36}
                   />
                   <div>
-                    <p className="cb-faint text-xs font-semibold">
-                      On: {cmt.articleTitle}
+                    <p className="cb-faint text-xs font-semibold flex flex-wrap items-center gap-1.5">
+                      <span>On:</span>
+                      <Link
+                        href={`/articles/${cmt.categorySlug}/${cmt.articleSlug}#comments`}
+                        target="_blank"
+                        className="inline-flex items-center gap-1 text-[var(--cb-ink)] hover:underline"
+                      >
+                        {cmt.articleTitle}
+                        <ExternalLink size={11} aria-hidden="true" />
+                      </Link>
                     </p>
-                    <p className="text-[15px] font-semibold">
-                      {cmt.authorName}{" "}
+                    <p className="text-[15px] font-semibold flex flex-wrap items-center gap-1.5">
+                      <span>{cmt.authorName}</span>
+                      <span className="rounded px-1.5 py-0.5 text-[10px] font-bold bg-[var(--cb-well)] cb-muted">
+                        {cmt.authorRole}
+                      </span>
                       <span className="cb-faint text-xs font-normal">
-                        · {cmt.createdAt} · {cmt.flags} reader flags
+                        · {cmt.createdAt} ·{" "}
+                        <span className="inline-flex items-center gap-1">
+                          <Heart size={11} aria-hidden="true" /> {cmt.likes}
+                        </span>{" "}
+                        · {cmt.flags} reader {cmt.flags === 1 ? "flag" : "flags"}
                       </span>
                     </p>
                   </div>
@@ -253,13 +343,13 @@ export default function EditorCommentsPage() {
                     background:
                       cmt.status === "VISIBLE"
                         ? "var(--cb-up-soft)"
-                        : cmt.status === "HIDDEN"
+                        : cmt.status === "HIDDEN" || cmt.status === "REMOVED"
                           ? "var(--cb-down-soft)"
                           : "var(--cb-warn-soft)",
                     color:
                       cmt.status === "VISIBLE"
                         ? "var(--cb-up)"
-                        : cmt.status === "HIDDEN"
+                        : cmt.status === "HIDDEN" || cmt.status === "REMOVED"
                           ? "var(--cb-down)"
                           : "var(--cb-warn)",
                   }}
@@ -268,13 +358,37 @@ export default function EditorCommentsPage() {
                 </span>
               </div>
 
+              {cmt.parentAuthorName && (
+                <div className="cb-well rounded-[10px] px-3 py-2 text-xs cb-muted">
+                  In reply to <strong>@{cmt.parentAuthorName}</strong>
+                  {cmt.parentContent
+                    ? `: "${cmt.parentContent.slice(0, 90)}"`
+                    : ""}
+                </div>
+              )}
+
               <p className="cb-muted text-[14px] leading-relaxed">
                 {cmt.content}
               </p>
 
+              {cmt.reports.length > 0 && (
+                <div className="rounded-[10px] border border-[var(--cb-down)]/30 bg-[var(--cb-down-soft)] px-3 py-2 text-xs space-y-1">
+                  <p className="font-bold text-[var(--cb-down)]">
+                    Reader Flags ({cmt.reports.length})
+                  </p>
+                  {cmt.reports.map((rep) => (
+                    <p key={rep.id} className="cb-muted">
+                      <strong>{rep.reporterName}</strong> reported for{" "}
+                      <strong>{rep.reason}</strong>
+                      {rep.details ? ` — "${rep.details}"` : ""} ({rep.status})
+                    </p>
+                  ))}
+                </div>
+              )}
+
               {replyOpenId === cmt.id && (
                 <form
-                  onSubmit={(e) => submitReply(e, cmt.id)}
+                  onSubmit={(e) => void submitReply(e, cmt.id)}
                   className="cb-well flex flex-wrap items-center gap-2 rounded-[14px] p-2.5"
                 >
                   <input
@@ -284,30 +398,48 @@ export default function EditorCommentsPage() {
                     placeholder={`Reply to ${cmt.authorName} as Editor...`}
                     className="cb-input flex-1 text-xs"
                   />
-                  <button type="submit" className="cb-btn cb-btn-ink cb-btn-sm">
+                  <button
+                    type="submit"
+                    disabled={replySubmitting}
+                    className="cb-btn cb-btn-ink cb-btn-sm disabled:opacity-60"
+                  >
                     <Send size={13} aria-hidden="true" />
-                    Send Reply
+                    {replySubmitting ? "Sending..." : "Send Reply"}
                   </button>
                 </form>
               )}
 
               <div className="flex flex-wrap items-center gap-2 border-t border-[var(--cb-line)] pt-3">
-                <button
-                  type="button"
-                  className="cb-btn cb-btn-sm"
-                  onClick={() => setStatus(cmt.id, "VISIBLE")}
-                >
-                  <Check size={14} aria-hidden="true" />
-                  Approve / Restore
-                </button>
-                <button
-                  type="button"
-                  className="cb-btn cb-btn-sm"
-                  onClick={() => setStatus(cmt.id, "HIDDEN")}
-                >
-                  <EyeOff size={14} aria-hidden="true" />
-                  Hide
-                </button>
+                {cmt.status !== "VISIBLE" && (
+                  <button
+                    type="button"
+                    className="cb-btn cb-btn-sm"
+                    onClick={() => void setStatus(cmt.id, "VISIBLE")}
+                  >
+                    <Check size={14} aria-hidden="true" />
+                    Approve / Restore
+                  </button>
+                )}
+                {cmt.status !== "HIDDEN" && (
+                  <button
+                    type="button"
+                    className="cb-btn cb-btn-sm"
+                    onClick={() => void setStatus(cmt.id, "HIDDEN")}
+                  >
+                    <EyeOff size={14} aria-hidden="true" />
+                    Hide
+                  </button>
+                )}
+                {cmt.status !== "REMOVED" && (
+                  <button
+                    type="button"
+                    className="cb-btn cb-btn-sm"
+                    onClick={() => void setStatus(cmt.id, "REMOVED")}
+                  >
+                    <Trash2 size={14} aria-hidden="true" />
+                    Remove
+                  </button>
+                )}
                 <button
                   type="button"
                   className="cb-btn cb-btn-ghost cb-btn-sm"
@@ -319,14 +451,16 @@ export default function EditorCommentsPage() {
                   <MessageSquareReply size={14} aria-hidden="true" />
                   Reply as Editor
                 </button>
-                <button
-                  type="button"
-                  className="cb-btn cb-btn-ink cb-btn-sm ml-auto"
-                  onClick={() => setEscalatingFor(cmt)}
-                >
-                  <Flag size={14} aria-hidden="true" />
-                  Raise Suspicious User Request
-                </button>
+                {cmt.authorRole === "READER" && (
+                  <button
+                    type="button"
+                    className="cb-btn cb-btn-ink cb-btn-sm ml-auto"
+                    onClick={() => setEscalatingFor(cmt)}
+                  >
+                    <Flag size={14} aria-hidden="true" />
+                    Raise Suspicious User Request
+                  </button>
+                )}
               </div>
             </article>
           ))
@@ -348,9 +482,10 @@ export default function EditorCommentsPage() {
                 aria-hidden="true"
               />
               <p className="text-xs leading-relaxed">
-                Reporting <strong>{escalatingFor.authorName}</strong>. Editors
-                cannot permanently ban accounts; the Super Admin reviews
-                evidence and enforces suspensions or bans.
+                Reporting <strong>{escalatingFor.authorName}</strong> (
+                {escalatingFor.authorEmail}). Editors cannot permanently ban
+                accounts; the Super Admin receives a real notification, reviews
+                evidence, and enforces suspensions or bans.
               </p>
             </div>
 

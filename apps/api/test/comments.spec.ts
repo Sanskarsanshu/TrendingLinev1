@@ -1,5 +1,8 @@
 import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import { describe, expect, it, vi } from "vitest";
+import { AdminService } from "../src/admin/admin.service";
+import type { AuditService } from "../src/audit/audit.service";
+import type { PasswordService } from "../src/auth/password.service";
 import {
   COMMENT_EDIT_WINDOW_MS,
   CommentsService,
@@ -255,5 +258,223 @@ describe("CommentsService Depth, Edit Window & Moderation Delete", () => {
     );
     expect(tree.data[0]?.likedByMe).toBe(true);
     expect(tree.data[0]?.likeCount).toBe(1);
+  });
+
+  it("persists comment report and notifies scoped editors and active Super Admins", async () => {
+    const notifyScopedCategoryEditors = vi.fn().mockResolvedValue(1);
+    const notifyActiveAdmins = vi.fn().mockResolvedValue(1);
+    const notificationsMock = {
+      notifyScopedCategoryEditors,
+      notifyActiveAdmins,
+    } as unknown as NotificationsService;
+
+    const prisma = {
+      comment: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "cmt-flag-1",
+          userId: "reader-2",
+          articleId: "art-1",
+          article: {
+            title: "Zero-Trust API Gateways",
+            primaryCategoryId: "cat-tech",
+          },
+        }),
+      },
+      user: {
+        findUnique: vi.fn().mockResolvedValue({ name: "SANSKAR IIIT Dharwad" }),
+      },
+      commentReport: {
+        create: vi.fn().mockResolvedValue({
+          id: "cr-1",
+          commentId: "cmt-flag-1",
+          reporterId: "reader-1",
+          reason: "Misleading statement",
+          status: "OPEN",
+        }),
+      },
+    } as unknown as PrismaService;
+
+    const service = new CommentsService(prisma, notificationsMock);
+    const report = await service.reportComment("cmt-flag-1", "reader-1", {
+      reason: "Misleading statement",
+      details: "Needs citation verification",
+    });
+
+    expect(report).toEqual(
+      expect.objectContaining({
+        id: "cr-1",
+        status: "OPEN",
+      }),
+    );
+    expect(notifyScopedCategoryEditors).toHaveBeenCalledWith(
+      expect.objectContaining({
+        categoryId: "cat-tech",
+        articleId: "art-1",
+        type: "CONTENT_FLAGGED",
+      }),
+    );
+    expect(notifyActiveAdmins).toHaveBeenCalledWith(
+      expect.objectContaining({
+        articleId: "art-1",
+        type: "COMMENT_REPORT_FILED",
+      }),
+    );
+  });
+});
+
+describe("AdminService Reader Reports & Comment Report Resolution", () => {
+  it("lists both reader comment reports and article reports", async () => {
+    const prisma = {
+      commentReport: {
+        findMany: vi.fn().mockResolvedValue([{ id: "cr-1", status: "OPEN" }]),
+      },
+      articleReport: {
+        findMany: vi.fn().mockResolvedValue([{ id: "ar-1", status: "OPEN" }]),
+      },
+    } as unknown as PrismaService;
+
+    const adminService = new AdminService(
+      prisma,
+      {} as PasswordService,
+      { record: vi.fn() } as unknown as AuditService,
+    );
+
+    const reports = await adminService.listReaderReports();
+    expect(reports.commentReports).toHaveLength(1);
+    expect(reports.articleReports).toHaveLength(1);
+  });
+
+  it("resolves comment report with HIDE_COMMENT, logs audit, and notifies reporter and comment author", async () => {
+    const createNotification = vi.fn().mockResolvedValue({ id: "notif-1" });
+    const auditRecord = vi.fn().mockResolvedValue(undefined);
+    const commentUpdate = vi.fn().mockResolvedValue({ id: "cmt-1", status: "HIDDEN" });
+    const reportUpdate = vi.fn().mockResolvedValue({ id: "cr-1", status: "RESOLVED" });
+    const reportUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const modActionCreate = vi.fn().mockResolvedValue({ id: "cma-1" });
+
+    const prisma = {
+      commentReport: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "cr-1",
+          commentId: "cmt-1",
+          reporterId: "reader-1",
+          reason: "Spam",
+          comment: {
+            id: "cmt-1",
+            userId: "reader-2",
+            status: "VISIBLE",
+            articleId: "art-1",
+            article: { title: "Markets Brief" },
+          },
+        }),
+      },
+      $transaction: vi.fn().mockImplementation(async (fn) =>
+        fn({
+          commentReport: { update: reportUpdate, updateMany: reportUpdateMany },
+          comment: { update: commentUpdate },
+          commentModerationAction: { create: modActionCreate },
+        }),
+      ),
+    } as unknown as PrismaService;
+
+    const adminService = new AdminService(
+      prisma,
+      {} as PasswordService,
+      { record: auditRecord } as unknown as AuditService,
+      { createNotification } as unknown as NotificationsService,
+    );
+
+    const res = await adminService.resolveCommentReport(
+      "cr-1",
+      { action: "HIDE_COMMENT", notes: "Confirmed policy violation" },
+      "admin-1",
+      "127.0.0.1",
+    );
+
+    expect(res).toEqual({ id: "cr-1", status: "RESOLVED" });
+    expect(commentUpdate).toHaveBeenCalledWith({
+      where: { id: "cmt-1" },
+      data: { status: "HIDDEN" },
+    });
+    expect(auditRecord).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actorId: "admin-1",
+        action: "COMMENT_REPORT_RESOLVED",
+        entityId: "cr-1",
+      }),
+    );
+    expect(createNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientUserId: "reader-1",
+        type: "REPORT_RESOLVED",
+      }),
+    );
+    expect(createNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientUserId: "reader-2",
+        type: "COMMENT_STATUS_CHANGED",
+      }),
+    );
+  });
+
+  it("resolves article report with UNPUBLISH_ARTICLE and notifies reporter and author", async () => {
+    const createNotification = vi.fn().mockResolvedValue({ id: "notif-2" });
+    const auditRecord = vi.fn().mockResolvedValue(undefined);
+    const articleUpdate = vi.fn().mockResolvedValue({ id: "art-1", status: "ARCHIVED" });
+    const reportUpdate = vi.fn().mockResolvedValue({ id: "ar-1", status: "RESOLVED" });
+    const reportUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+
+    const prisma = {
+      articleReport: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "ar-1",
+          articleId: "art-1",
+          reporterId: "reader-1",
+          reason: "Factual error",
+          article: {
+            id: "art-1",
+            authorId: "editor-1",
+            title: "Instant Settlement Rails",
+          },
+        }),
+      },
+      $transaction: vi.fn().mockImplementation(async (fn) =>
+        fn({
+          articleReport: { update: reportUpdate, updateMany: reportUpdateMany },
+          article: { update: articleUpdate },
+        }),
+      ),
+    } as unknown as PrismaService;
+
+    const adminService = new AdminService(
+      prisma,
+      {} as PasswordService,
+      { record: auditRecord } as unknown as AuditService,
+      { createNotification } as unknown as NotificationsService,
+    );
+
+    const res = await adminService.resolveArticleReport(
+      "ar-1",
+      { action: "UNPUBLISH_ARTICLE", notes: "Archived for verification" },
+      "admin-1",
+    );
+
+    expect(res).toEqual({ id: "ar-1", status: "RESOLVED" });
+    expect(articleUpdate).toHaveBeenCalledWith({
+      where: { id: "art-1" },
+      data: { status: "UNPUBLISHED" },
+    });
+    expect(createNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientUserId: "reader-1",
+        type: "REPORT_RESOLVED",
+      }),
+    );
+    expect(createNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipientUserId: "editor-1",
+        type: "ADMIN_ARTICLE_ACTION",
+      }),
+    );
   });
 });

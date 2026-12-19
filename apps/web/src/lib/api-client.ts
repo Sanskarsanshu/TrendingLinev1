@@ -610,6 +610,19 @@ export const apiClient = {
       });
       return res.data;
     },
+    update: async (commentId: string, content: string) => {
+      const res = await rawFetch<unknown>(`/comments/${commentId}`, {
+        method: "PATCH",
+        body: { content },
+      });
+      return res.data;
+    },
+    remove: async (commentId: string) => {
+      const res = await rawFetch<{ deleted: boolean }>(`/comments/${commentId}`, {
+        method: "DELETE",
+      });
+      return res.data;
+    },
   },
 
   reader: {
@@ -947,13 +960,31 @@ export const apiClient = {
           status: string;
           createdAt: string;
           user: { id: string; name: string; email: string; role: UserRole };
-          article: { id: string; title: string; slug: string };
+          parent?: {
+            id: string;
+            content: string;
+            user: { id: string; name: string };
+          } | null;
+          article: {
+            id: string;
+            title: string;
+            slug: string;
+            primaryCategory?: { slug: string; name: string };
+          };
+          reports?: Array<{
+            id: string;
+            reason: string;
+            details: string | null;
+            status: string;
+            createdAt: string;
+            reporter: { id: string; name: string };
+          }>;
           _count: { reports: number; likes: number };
         }>
       >(`/editor/comments${status ? `?status=${encodeURIComponent(status)}` : ""}`),
     moderateComment: async (
       id: string,
-      payload: { status: "VISIBLE" | "HIDDEN"; reason: string },
+      payload: { status: "VISIBLE" | "HIDDEN" | "REMOVED"; reason: string },
     ) =>
       (
         await rawFetch<unknown>(`/editor/comments/${id}/moderation`, {
@@ -1095,30 +1126,58 @@ export const apiClient = {
         })
       ).data,
     listModerationCases: (status?: string) =>
-      rawFetch<
-        Array<{
-          id: string;
-          reason: string;
-          description: string;
-          severity: string;
-          status: string;
-          resolution: string | null;
-          createdAt: string;
-          reporter: { id: string; name: string };
-          reportedUser: { id: string; name: string; email: string; status: string };
-          evidence: Array<{ id: string; summary: string }>;
-        }>
-      >(`/admin/moderation-cases${status ? `?status=${encodeURIComponent(status)}` : ""}`),
+      rawFetch<AdminModerationCaseItem[]>(
+        `/admin/moderation-cases${status ? `?status=${encodeURIComponent(status)}` : ""}`,
+      ),
     resolveModerationCase: async (
       id: string,
       payload: {
         status: "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "RESOLVED";
         resolution?: string;
         notes?: string;
+        enforcementAction?:
+          | "NONE"
+          | "HIDE_COMMENT"
+          | "REMOVE_COMMENT"
+          | "SUSPEND_READER_14D"
+          | "BAN_READER";
       },
     ) =>
       (
         await rawFetch<unknown>(`/admin/moderation-cases/${id}`, {
+          method: "PATCH",
+          body: payload,
+        })
+      ).data,
+    listReports: async () =>
+      (
+        await rawFetch<{
+          commentReports: AdminCommentReportItem[];
+          articleReports: AdminArticleReportItem[];
+        }>("/admin/reports")
+      ).data,
+    resolveCommentReport: async (
+      id: string,
+      payload: {
+        action: "HIDE_COMMENT" | "REMOVE_COMMENT" | "DISMISS";
+        notes?: string;
+      },
+    ) =>
+      (
+        await rawFetch<unknown>(`/admin/comment-reports/${id}`, {
+          method: "PATCH",
+          body: payload,
+        })
+      ).data,
+    resolveArticleReport: async (
+      id: string,
+      payload: {
+        action: "UNPUBLISH_ARTICLE" | "MARK_REVIEWED" | "DISMISS";
+        notes?: string;
+      },
+    ) =>
+      (
+        await rawFetch<unknown>(`/admin/article-reports/${id}`, {
           method: "PATCH",
           body: payload,
         })
@@ -1426,6 +1485,65 @@ export const apiClient = {
       ).data,
   },
 };
+
+export interface AdminModerationCaseItem {
+  id: string;
+  reason: string;
+  description: string;
+  severity: string;
+  status: string;
+  resolution: string | null;
+  createdAt: string;
+  reporter: { id: string; name: string; role?: string };
+  reportedUser: { id: string; name: string; email: string; status: string };
+  article?: {
+    id: string;
+    title: string;
+    slug: string;
+    primaryCategory: { slug: string; name: string };
+  } | null;
+  comment?: { id: string; content: string; status: string } | null;
+  evidence: Array<{ id: string; summary: string }>;
+}
+
+export interface AdminCommentReportItem {
+  id: string;
+  reason: string;
+  details: string | null;
+  status: string;
+  createdAt: string;
+  reporter: { id: string; name: string; email: string };
+  comment: {
+    id: string;
+    content: string;
+    status: string;
+    createdAt: string;
+    user: { id: string; name: string; email: string; status: string; role: UserRole };
+    article: {
+      id: string;
+      title: string;
+      slug: string;
+      primaryCategory: { slug: string; name: string };
+    };
+  };
+}
+
+export interface AdminArticleReportItem {
+  id: string;
+  reason: string;
+  description: string | null;
+  status: string;
+  createdAt: string;
+  reporter: { id: string; name: string; email: string };
+  article: {
+    id: string;
+    title: string;
+    slug: string;
+    status: string;
+    author: { id: string; name: string; email: string };
+    primaryCategory: { slug: string; name: string };
+  };
+}
 
 export interface PushPreferenceState {
   pushEnabled: boolean;

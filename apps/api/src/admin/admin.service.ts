@@ -26,6 +26,8 @@ import type {
   CreateAdvertisementDto,
   CreateEditorDto,
   CreateTagDto,
+  ResolveArticleReportDto,
+  ResolveCommentReportDto,
   ResolveModerationCaseDto,
   UpdateAdvertisementDto,
   UpdateEditorPermissionsDto,
@@ -1010,6 +1012,17 @@ export class AdminService {
           reportedUser: {
             select: { id: true, name: true, email: true, status: true },
           },
+          article: {
+            select: {
+              id: true,
+              title: true,
+              slug: true,
+              primaryCategory: { select: { slug: true, name: true } },
+            },
+          },
+          comment: {
+            select: { id: true, content: true, status: true },
+          },
           evidence: true,
         },
       }),
@@ -1033,6 +1046,8 @@ export class AdminService {
       where: { id: caseId },
       include: {
         reporter: { select: { id: true, role: true } },
+        reportedUser: { select: { id: true, role: true, email: true } },
+        comment: { select: { id: true, status: true } },
       },
     });
     if (!modCase) {
@@ -1062,10 +1077,91 @@ export class AdminService {
         data: {
           caseId,
           actorId: adminId,
-          actionType: `STATUS_${dto.status}`,
+          actionType:
+            dto.enforcementAction && dto.enforcementAction !== "NONE"
+              ? dto.enforcementAction
+              : `STATUS_${dto.status}`,
           notes: dto.notes ?? dto.resolution ?? null,
         },
       });
+
+      if (
+        (dto.enforcementAction === "HIDE_COMMENT" ||
+          dto.enforcementAction === "REMOVE_COMMENT") &&
+        modCase.commentId &&
+        modCase.comment
+      ) {
+        const nextStatus =
+          dto.enforcementAction === "REMOVE_COMMENT" ? "REMOVED" : "HIDDEN";
+        await tx.comment.update({
+          where: { id: modCase.commentId },
+          data: { status: nextStatus },
+        });
+        await tx.commentModerationAction.create({
+          data: {
+            commentId: modCase.commentId,
+            moderatorId: adminId,
+            previousStatus: modCase.comment.status,
+            newStatus: nextStatus,
+            reason: dto.resolution ?? "Enforced by Super Admin",
+          },
+        });
+      }
+
+      if (
+        dto.enforcementAction === "SUSPEND_READER_14D" &&
+        modCase.reportedUser.role === "READER"
+      ) {
+        const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+        await tx.user.update({
+          where: { id: modCase.reportedUserId },
+          data: { status: "SUSPENDED" },
+        });
+        await tx.userSuspension.create({
+          data: {
+            userId: modCase.reportedUserId,
+            issuedById: adminId,
+            reason: dto.resolution ?? modCase.reason,
+            expiresAt,
+          },
+        });
+        await tx.session.updateMany({
+          where: { userId: modCase.reportedUserId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
+
+      if (
+        dto.enforcementAction === "BAN_READER" &&
+        modCase.reportedUser.role === "READER"
+      ) {
+        const restrictedEmailHash = this.passwordService.sha256Hex(
+          this.passwordService.normalizeEmail(modCase.reportedUser.email),
+        );
+        await tx.user.update({
+          where: { id: modCase.reportedUserId },
+          data: { status: "BANNED" },
+        });
+        await tx.userBan.upsert({
+          where: { restrictedEmailHash },
+          update: {
+            issuedById: adminId,
+            reason: dto.resolution ?? modCase.reason,
+            bannedAt: new Date(),
+            liftedAt: null,
+          },
+          create: {
+            userId: modCase.reportedUserId,
+            issuedById: adminId,
+            restrictedEmailHash,
+            reason: dto.resolution ?? modCase.reason,
+          },
+        });
+        await tx.session.updateMany({
+          where: { userId: modCase.reportedUserId, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
 
       return next;
     });
@@ -1075,7 +1171,11 @@ export class AdminService {
       action: "MODERATION_CASE_UPDATED",
       entityType: "ModerationCase",
       entityId: caseId,
-      metadata: { status: dto.status, resolution: dto.resolution },
+      metadata: {
+        status: dto.status,
+        resolution: dto.resolution,
+        enforcementAction: dto.enforcementAction ?? "NONE",
+      },
       ip,
     });
 
@@ -1093,6 +1193,234 @@ export class AdminService {
           ? `Resolution: ${dto.resolution}`
           : `Super Admin updated case status to ${dto.status}.`,
       });
+    }
+
+    return updated;
+  }
+
+  async listReaderReports() {
+    const [commentReports, articleReports] = await Promise.all([
+      this.prisma.commentReport.findMany({
+        orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+        take: 100,
+        include: {
+          reporter: { select: { id: true, name: true, email: true } },
+          comment: {
+            select: {
+              id: true,
+              content: true,
+              status: true,
+              createdAt: true,
+              user: {
+                select: {
+                  id: true,
+                  name: true,
+                  email: true,
+                  status: true,
+                  role: true,
+                },
+              },
+              article: {
+                select: {
+                  id: true,
+                  title: true,
+                  slug: true,
+                  primaryCategory: { select: { slug: true, name: true } },
+                },
+              },
+            },
+          },
+        },
+      }),
+      this.prisma.articleReport.findMany({
+        orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+        take: 100,
+        include: {
+          reporter: { select: { id: true, name: true, email: true } },
+          article: {
+            select: {
+              id: true,
+              title: true,
+              slug: true,
+              status: true,
+              author: { select: { id: true, name: true, email: true } },
+              primaryCategory: { select: { slug: true, name: true } },
+            },
+          },
+        },
+      }),
+    ]);
+
+    return { commentReports, articleReports };
+  }
+
+  async resolveCommentReport(
+    reportId: string,
+    dto: ResolveCommentReportDto,
+    adminId: string,
+    ip?: string | null,
+  ) {
+    const report = await this.prisma.commentReport.findUnique({
+      where: { id: reportId },
+      include: {
+        comment: {
+          select: {
+            id: true,
+            userId: true,
+            status: true,
+            articleId: true,
+            article: { select: { title: true } },
+          },
+        },
+      },
+    });
+    if (!report) {
+      throw new NotFoundException({
+        code: "COMMENT_REPORT_NOT_FOUND",
+        message: "Comment report not found.",
+      });
+    }
+
+    const nextReportStatus = dto.action === "DISMISS" ? "DISMISSED" : "RESOLVED";
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.commentReport.update({
+        where: { id: reportId },
+        data: { status: nextReportStatus },
+      });
+
+      if (dto.action === "HIDE_COMMENT" || dto.action === "REMOVE_COMMENT") {
+        const nextCommentStatus =
+          dto.action === "REMOVE_COMMENT" ? "REMOVED" : "HIDDEN";
+        await tx.comment.update({
+          where: { id: report.commentId },
+          data: { status: nextCommentStatus },
+        });
+        await tx.commentModerationAction.create({
+          data: {
+            commentId: report.commentId,
+            moderatorId: adminId,
+            previousStatus: report.comment.status,
+            newStatus: nextCommentStatus,
+            reason: dto.notes ?? `Resolved reader report (${report.reason})`,
+          },
+        });
+        await tx.commentReport.updateMany({
+          where: { commentId: report.commentId, status: "OPEN" },
+          data: { status: "RESOLVED" },
+        });
+      }
+
+      return saved;
+    });
+
+    await this.auditService.record({
+      actorId: adminId,
+      action: "COMMENT_REPORT_RESOLVED",
+      entityType: "CommentReport",
+      entityId: reportId,
+      metadata: { action: dto.action, commentId: report.commentId },
+      ip,
+    });
+
+    if (this.notificationsService) {
+      if (report.reporterId !== adminId) {
+        void this.notificationsService.createNotification({
+          recipientUserId: report.reporterId,
+          articleId: report.comment.articleId,
+          type: "REPORT_RESOLVED",
+          title: `Your comment report was ${nextReportStatus.toLowerCase()}`,
+          body:
+            dto.notes ??
+            `Moderation action (${dto.action.replace(/_/g, " ").toLowerCase()}) applied on "${report.comment.article.title}".`,
+        });
+      }
+      if (
+        (dto.action === "HIDE_COMMENT" || dto.action === "REMOVE_COMMENT") &&
+        report.comment.userId !== adminId
+      ) {
+        void this.notificationsService.createNotification({
+          recipientUserId: report.comment.userId,
+          articleId: report.comment.articleId,
+          type: "COMMENT_STATUS_CHANGED",
+          title: `Your comment on "${report.comment.article.title}" was ${dto.action === "REMOVE_COMMENT" ? "removed" : "hidden"}`,
+          body: dto.notes ?? `Reason: ${report.reason}`,
+        });
+      }
+    }
+
+    return updated;
+  }
+
+  async resolveArticleReport(
+    reportId: string,
+    dto: ResolveArticleReportDto,
+    adminId: string,
+    ip?: string | null,
+  ) {
+    const report = await this.prisma.articleReport.findUnique({
+      where: { id: reportId },
+      include: {
+        article: {
+          select: { id: true, title: true, authorId: true, status: true },
+        },
+      },
+    });
+    if (!report) {
+      throw new NotFoundException({
+        code: "ARTICLE_REPORT_NOT_FOUND",
+        message: "Article report not found.",
+      });
+    }
+
+    const nextReportStatus = dto.action === "DISMISS" ? "DISMISSED" : "RESOLVED";
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.articleReport.update({
+        where: { id: reportId },
+        data: { status: nextReportStatus },
+      });
+
+      if (dto.action === "UNPUBLISH_ARTICLE") {
+        await tx.article.update({
+          where: { id: report.articleId },
+          data: { status: "UNPUBLISHED" },
+        });
+      }
+      return saved;
+    });
+
+    await this.auditService.record({
+      actorId: adminId,
+      action: "ARTICLE_REPORT_RESOLVED",
+      entityType: "ArticleReport",
+      entityId: reportId,
+      metadata: { action: dto.action, articleId: report.articleId },
+      ip,
+    });
+
+    if (this.notificationsService) {
+      if (report.reporterId !== adminId) {
+        void this.notificationsService.createNotification({
+          recipientUserId: report.reporterId,
+          articleId: report.articleId,
+          type: "REPORT_RESOLVED",
+          title: `Your article report on "${report.article.title}" was ${nextReportStatus.toLowerCase()}`,
+          body: dto.notes ?? `Action: ${dto.action.replace(/_/g, " ")}`,
+        });
+      }
+      if (
+        dto.action === "UNPUBLISH_ARTICLE" &&
+        report.article.authorId !== adminId
+      ) {
+        void this.notificationsService.createNotification({
+          recipientUserId: report.article.authorId,
+          articleId: report.articleId,
+          type: "ADMIN_ARTICLE_ACTION",
+          title: `Super Admin unpublished "${report.article.title}"`,
+          body: dto.notes ?? `Following reader report (${report.reason}).`,
+        });
+      }
     }
 
     return updated;

@@ -10,7 +10,8 @@
     "test": "vitest run",
     "bootstrap:admin": "tsx src/scripts/bootstrap-super-admin.ts",
     "seed": "tsx src/scripts/seed.ts",
-    "seed:editorial": "tsx src/scripts/seed-editorial-content.ts"
+    "seed:editorial": "tsx src/scripts/seed-editorial-content.ts",
+    "seed:comments": "tsx src/scripts/seed-comments-moderation.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.0",

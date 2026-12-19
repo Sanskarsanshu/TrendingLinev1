@@ -29,6 +29,8 @@ import {
   CreateAdvertisementSchema,
   CreateEditorSchema,
   CreateTagSchema,
+  ResolveArticleReportSchema,
+  ResolveCommentReportSchema,
   ResolveModerationCaseSchema,
   UpdateAdvertisementSchema,
   UpdateEditorPermissionsSchema,
@@ -40,6 +42,8 @@ import {
   type CreateAdvertisementDto,
   type CreateEditorDto,
   type CreateTagDto,
+  type ResolveArticleReportDto,
+  type ResolveCommentReportDto,
   type ResolveModerationCaseDto,
   type UpdateAdvertisementDto,
   type UpdateEditorPermissionsDto,
@@ -267,6 +271,33 @@ export class AdminController {
     @Req() req: Request,
   ) {
     return this.adminService.resolveModerationCase(id, dto, admin.id, req.ip);
+  }
+
+  @Get("reports")
+  listReaderReports() {
+    return this.adminService.listReaderReports();
+  }
+
+  @Patch("comment-reports/:id")
+  resolveCommentReport(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(ResolveCommentReportSchema))
+    dto: ResolveCommentReportDto,
+    @CurrentUser() admin: AuthenticatedPrincipal,
+    @Req() req: Request,
+  ) {
+    return this.adminService.resolveCommentReport(id, dto, admin.id, req.ip);
+  }
+
+  @Patch("article-reports/:id")
+  resolveArticleReport(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(ResolveArticleReportSchema))
+    dto: ResolveArticleReportDto,
+    @CurrentUser() admin: AuthenticatedPrincipal,
+    @Req() req: Request,
+  ) {
+    return this.adminService.resolveArticleReport(id, dto, admin.id, req.ip);
   }
 
   @Get("advertisements")

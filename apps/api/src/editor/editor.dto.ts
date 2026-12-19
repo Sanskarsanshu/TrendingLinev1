@@ -62,7 +62,7 @@ export const UploadMediaFileSchema = z.object({
 export type UploadMediaFileDto = z.infer<typeof UploadMediaFileSchema>;
 
 export const ModerateCommentSchema = z.object({
-  status: z.enum(["VISIBLE", "HIDDEN"]),
+  status: z.enum(["VISIBLE", "HIDDEN", "REMOVED"]),
   reason: z.string().trim().min(3).max(500),
 });
 export type ModerateCommentDto = z.infer<typeof ModerateCommentSchema>;

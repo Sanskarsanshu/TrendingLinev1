@@ -47,7 +47,6 @@ import {
 import { mapPublicArticleToFixture } from "@/lib/article-adapter";
 import {
   ARTICLES,
-  COMMENTS_FIXTURE,
   CREATORS,
   type ArticleFixture,
   type ArticleImageItem,
@@ -86,6 +85,7 @@ function flattenThreadReplies(
       id: node.id,
       articleId,
       articleTitle,
+      authorId: node.author.id,
       authorName: node.author.name,
       authorRole: node.author.role,
       status: "VISIBLE",
@@ -167,8 +167,12 @@ export function ArticleDetailClient({
     actionLabel?: string;
   } | null>(null);
   const toastTimerRef = React.useRef<number | null>(null);
-  const [comments, setComments] =
-    React.useState<CommentFixture[]>(COMMENTS_FIXTURE);
+  const [comments, setComments] = React.useState<CommentFixture[]>([]);
+  const [editingCommentId, setEditingCommentId] = React.useState<string | null>(
+    null,
+  );
+  const [editingCommentText, setEditingCommentText] = React.useState("");
+  const [savingCommentEdit, setSavingCommentEdit] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
   const [lightboxIndex, setLightboxIndex] = React.useState<number | null>(null);
   const [reportTarget, setReportTarget] = React.useState<{
@@ -208,6 +212,7 @@ export function ArticleDetailClient({
           id: c.id,
           articleId,
           articleTitle,
+          authorId: c.author.id,
           authorName: c.author.name,
           authorRole: c.author.role,
           status: "VISIBLE",
@@ -599,14 +604,51 @@ export function ArticleDetailClient({
 
     applyUpdate(!currentlyLiked);
 
-    if (isUuid && isAuthenticated) {
+    if (isLiveArticleRef.current && isAuthenticated) {
       try {
         const res = await apiClient.comments.toggleLike(commentId);
         applyUpdate(res.liked, res.likeCount);
+        triggerNotificationsSync();
       } catch {
         applyUpdate(currentlyLiked);
         showToast("Could not update comment like.");
       }
+    }
+  };
+
+  const handleSaveCommentEdit = async (e: React.FormEvent, commentId: string) => {
+    e.preventDefault();
+    const content = editingCommentText.trim();
+    if (!content) return;
+    setSavingCommentEdit(true);
+    try {
+      await apiClient.comments.update(commentId, content);
+      setEditingCommentId(null);
+      setEditingCommentText("");
+      await loadCommentsForArticle(article.id, article.title);
+      showToast("Comment updated.");
+    } catch (err) {
+      showToast(
+        err instanceof ApiClientError
+          ? err.message
+          : "Only comments posted within the last 15 minutes can be edited.",
+      );
+    } finally {
+      setSavingCommentEdit(false);
+    }
+  };
+
+  const handleDeleteOwnComment = async (commentId: string) => {
+    try {
+      await apiClient.comments.remove(commentId);
+      await loadCommentsForArticle(article.id, article.title);
+      showToast("Comment deleted.");
+    } catch (err) {
+      showToast(
+        err instanceof ApiClientError
+          ? err.message
+          : "Could not delete comment right now.",
+      );
     }
   };
 
@@ -701,6 +743,7 @@ export function ArticleDetailClient({
         }
       }
       setReportFeedback("Report submitted to the moderation desk. Thank you.");
+      triggerNotificationsSync();
       window.setTimeout(() => {
         setReportTarget(null);
         setReportFeedback(null);
@@ -1397,7 +1440,12 @@ export function ArticleDetailClient({
               </form>
 
               <div className="space-y-4">
-                {comments
+                {comments.filter((c) => c.status === "VISIBLE").length === 0 ? (
+                  <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-center text-xs text-[var(--text-muted)]">
+                    No comments yet. Be the first reader to start the discussion on this story.
+                  </div>
+                ) : (
+                  comments
                   .filter((c) => c.status === "VISIBLE")
                   .map((cmt) => {
                     const allReplies = cmt.replies ?? [];
@@ -1436,20 +1484,72 @@ export function ArticleDetailClient({
                               {cmt.createdAt}
                             </span>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openReportDialog("comment", cmt.id, cmt.authorName)
-                            }
-                            className="text-xs text-[var(--text-muted)] hover:text-[var(--status-danger)]"
-                          >
-                            Report
-                          </button>
+                          <div className="flex items-center gap-3">
+                            {user?.id && cmt.authorId === user.id && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingCommentId(cmt.id);
+                                    setEditingCommentText(cmt.content);
+                                  }}
+                                  className="text-xs text-[var(--text-muted)] hover:text-[var(--brand-primary)]"
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteOwnComment(cmt.id)}
+                                  className="text-xs text-[var(--text-muted)] hover:text-[var(--status-danger)]"
+                                >
+                                  Delete
+                                </button>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openReportDialog("comment", cmt.id, cmt.authorName)
+                              }
+                              className="text-xs text-[var(--text-muted)] hover:text-[var(--status-danger)]"
+                            >
+                              Report
+                            </button>
+                          </div>
                         </div>
 
-                        <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
-                          {cmt.content}
-                        </p>
+                        {editingCommentId === cmt.id ? (
+                          <form
+                            onSubmit={(e) => void handleSaveCommentEdit(e, cmt.id)}
+                            className="flex gap-2 pt-1"
+                          >
+                            <input
+                              type="text"
+                              value={editingCommentText}
+                              onChange={(e) => setEditingCommentText(e.target.value)}
+                              className="h-9 flex-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-xs text-[var(--text-primary)]"
+                            />
+                            <Button
+                              type="submit"
+                              size="sm"
+                              disabled={savingCommentEdit}
+                            >
+                              Save
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setEditingCommentId(null)}
+                            >
+                              Cancel
+                            </Button>
+                          </form>
+                        ) : (
+                          <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+                            {cmt.content}
+                          </p>
+                        )}
 
                         {/* Comment Actions: Like + Reply */}
                         <div className="flex flex-wrap items-center gap-4 pt-0.5 text-xs font-semibold text-[var(--text-muted)]">
@@ -1741,7 +1841,8 @@ export function ArticleDetailClient({
                         )}
                       </div>
                     );
-                  })}
+                  })
+                )}
               </div>
             </section>
           </article>

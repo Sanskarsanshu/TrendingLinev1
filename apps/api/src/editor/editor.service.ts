@@ -686,7 +686,7 @@ export class EditorService {
 
     const where: Prisma.CommentWhereInput = {
       deletedAt: null,
-      ...(query.status ? { status: query.status as "VISIBLE" | "HIDDEN" } : {}),
+      ...(query.status ? { status: query.status as "VISIBLE" | "HIDDEN" | "REMOVED" } : {}),
       ...(query.articleId ? { articleId: query.articleId } : {}),
       ...(principal.role === "SUPER_ADMIN"
         ? {}
@@ -706,8 +706,33 @@ export class EditorService {
         orderBy: { createdAt: "desc" },
         include: {
           user: { select: { id: true, name: true, email: true, role: true } },
+          parent: {
+            select: {
+              id: true,
+              content: true,
+              user: { select: { id: true, name: true } },
+            },
+          },
           article: {
-            select: { id: true, title: true, slug: true, primaryCategoryId: true },
+            select: {
+              id: true,
+              title: true,
+              slug: true,
+              primaryCategoryId: true,
+              primaryCategory: { select: { slug: true, name: true } },
+            },
+          },
+          reports: {
+            take: 5,
+            orderBy: { createdAt: "desc" },
+            select: {
+              id: true,
+              reason: true,
+              details: true,
+              status: true,
+              createdAt: true,
+              reporter: { select: { id: true, name: true } },
+            },
           },
           _count: { select: { reports: true, likes: true } },
         },
@@ -840,9 +865,9 @@ export class EditorService {
         articleId: comment.articleId,
         type: "COMMENT_STATUS_CHANGED",
         title:
-          dto.status === "HIDDEN"
-            ? `Your comment on "${comment.article.title}" was hidden`
-            : `Your comment on "${comment.article.title}" is visible again`,
+          dto.status === "VISIBLE"
+            ? `Your comment on "${comment.article.title}" is visible again`
+            : `Your comment on "${comment.article.title}" was ${dto.status.toLowerCase()}`,
         body: `Moderator note: ${dto.reason}`,
       });
     }
