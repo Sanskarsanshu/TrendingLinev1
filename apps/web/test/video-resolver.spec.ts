@@ -2,18 +2,18 @@ import { describe, expect, it } from "vitest";
 import { resolveVideoPlaybackSource } from "../src/components/shared/ArticleVideoPlayer";
 
 describe("resolveVideoPlaybackSource", () => {
-  it("resolves YouTube watch, shortlink, shorts, and timestamp URLs to privacy-enhanced embeds", () => {
+  it("resolves YouTube watch, shortlink, shorts, and timestamp URLs to embeds", () => {
     expect(
       resolveVideoPlaybackSource("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=45s"),
     ).toEqual({
       kind: "embed",
-      src: "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?start=45",
+      src: "https://www.youtube.com/embed/dQw4w9WgXcQ?start=45&rel=0",
       platform: "YouTube",
     });
 
     expect(resolveVideoPlaybackSource("https://youtu.be/dQw4w9WgXcQ")).toEqual({
       kind: "embed",
-      src: "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+      src: "https://www.youtube.com/embed/dQw4w9WgXcQ?rel=0",
       platform: "YouTube",
     });
 
@@ -21,7 +21,7 @@ describe("resolveVideoPlaybackSource", () => {
       resolveVideoPlaybackSource("https://www.youtube.com/shorts/abcDEF12345"),
     ).toEqual({
       kind: "embed",
-      src: "https://www.youtube-nocookie.com/embed/abcDEF12345",
+      src: "https://www.youtube.com/embed/abcDEF12345?rel=0",
       platform: "YouTube",
     });
   });

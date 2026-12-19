@@ -72,10 +72,10 @@ export function resolveVideoPlaybackSource(
       const startSec = parseYoutubeStartSeconds(
         u.searchParams.get("t") ?? u.searchParams.get("start"),
       );
-      const query = startSec ? `?start=${startSec}` : "";
+      const query = startSec ? `?start=${startSec}&rel=0` : "?rel=0";
       return {
         kind: "embed",
-        src: `https://www.youtube-nocookie.com/embed/${id}${query}`,
+        src: `https://www.youtube.com/embed/${id}${query}`,
         platform: "YouTube",
       };
     }
@@ -204,7 +204,8 @@ export function ArticleVideoPlayer({
             src={source.src}
             title={video.title || video.caption || `${source.platform} video`}
             className="h-full w-full border-0"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            referrerPolicy="strict-origin-when-cross-origin"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
             allowFullScreen
           />
         ) : source.kind === "direct" ? (
@@ -263,8 +264,19 @@ export function ArticleVideoPlayer({
               {video.caption}
             </span>
           </span>
-          <span className="shrink-0 text-[11px] text-[var(--text-muted,var(--cb-faint))]">
-            {video.credit || source.platform}
+          <span className="flex shrink-0 items-center gap-2 text-[11px] text-[var(--text-muted,var(--cb-faint))]">
+            <span>{video.credit || source.platform}</span>
+            {source.kind === "embed" && (
+              <a
+                href={video.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-semibold text-[#c81e2b] hover:underline"
+              >
+                Open source
+                <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              </a>
+            )}
           </span>
         </figcaption>
       )}
