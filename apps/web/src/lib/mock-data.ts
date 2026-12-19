@@ -76,6 +76,7 @@ export interface ArticleFixture {
   coverImage: string;
   coverCaption?: string;
   coverCredit?: string;
+  leadVideo?: ArticleVideoItem;
   gallery?: ArticleImageItem[];
   videos?: ArticleVideoItem[];
   sections: {

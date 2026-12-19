@@ -27,6 +27,7 @@ import {
   ShieldCheck,
   Sparkles,
   TrendingUp,
+  Video,
   X,
 } from "lucide-react";
 import {
@@ -338,6 +339,12 @@ export function ArticleDetailClient({
     }
     return list;
   }, [article]);
+
+  const mainLeadVideo = article.leadVideo ?? article.videos?.[0] ?? null;
+  const [heroMediaTab, setHeroMediaTab] = React.useState<"video" | "photo">("video");
+  React.useEffect(() => {
+    setHeroMediaTab(mainLeadVideo ? "video" : "photo");
+  }, [article.id, Boolean(mainLeadVideo)]);
 
   const openLightboxByUrl = (url: string) => {
     const idx = lightboxImages.findIndex((item) => item.url === url);
@@ -1140,47 +1147,96 @@ export function ArticleDetailClient({
               </div>
             </header>
 
-            {/* Featured Hero Photograph */}
-            <figure className="overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm">
-              <button
-                type="button"
-                onClick={() => openLightboxByUrl(article.coverImage)}
-                aria-label="Inspect cover photograph in fullscreen"
-                className="group relative block w-full text-left"
-              >
-                <EditorialImage
-                  src={article.coverImage}
-                  alt={article.coverCaption ?? article.title}
-                  fallbackGradient={article.accentGradient}
-                  priority
-                  className="aspect-[16/9] w-full flex items-end justify-between p-4 sm:p-5 text-white"
-                  imgClassName="transition-transform duration-700 ease-out group-hover:scale-[1.03]"
-                >
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
-                  <div className="relative z-10 flex w-full items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-md bg-black/50 px-3 py-1.5 text-xs font-medium backdrop-blur-xs">
-                      <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-                      {article.categoryName} Visual Desk
+            {/* Featured Hero Media (Video Dispatch &/or Cover Photograph) */}
+            {mainLeadVideo && (
+              <div className="space-y-2.5">
+                {article.coverImage && (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--brand-crimson)]">
+                      <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                      Lead Story Media
                     </span>
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-black/55 px-3 py-1 text-xs font-semibold text-white backdrop-blur-xs group-hover:bg-black/80 transition-colors">
-                      <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      {lightboxImages.length > 1
-                        ? `View All ${lightboxImages.length} Photos`
-                        : "Expand Photo"}
-                    </span>
+                    <div className="inline-flex rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-0.5 text-xs font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setHeroMediaTab("video")}
+                        className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 transition-colors ${
+                          heroMediaTab === "video"
+                            ? "bg-[#c81e2b] text-white"
+                            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                        Video
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHeroMediaTab("photo")}
+                        className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 transition-colors ${
+                          heroMediaTab === "photo"
+                            ? "bg-[#0b192c] text-white"
+                            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                        Cover Photo
+                      </button>
+                    </div>
                   </div>
-                </EditorialImage>
-              </button>
-              <figcaption className="flex flex-col gap-0.5 px-4 py-3 text-xs text-[var(--text-secondary)] sm:flex-row sm:items-center sm:justify-between">
-                <span>
-                  {article.coverCaption ??
-                    `TrendingLines Visual Desk — ${article.title}`}
-                </span>
-                <span className="shrink-0 text-[11px] text-[var(--text-muted)]">
-                  {article.coverCredit ?? `Edition (${article.slug})`}
-                </span>
-              </figcaption>
-            </figure>
+                )}
+
+                {heroMediaTab === "video" && (
+                  <ArticleVideoPlayer
+                    video={mainLeadVideo}
+                    noMargin
+                    posterUrl={article.coverImage}
+                  />
+                )}
+              </div>
+            )}
+
+            {(!mainLeadVideo || heroMediaTab === "photo") && (
+              <figure className="overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-sm">
+                <button
+                  type="button"
+                  onClick={() => openLightboxByUrl(article.coverImage)}
+                  aria-label="Inspect cover photograph in fullscreen"
+                  className="group relative block w-full text-left"
+                >
+                  <EditorialImage
+                    src={article.coverImage}
+                    alt={article.coverCaption ?? article.title}
+                    fallbackGradient={article.accentGradient}
+                    priority
+                    className="aspect-[16/9] w-full flex items-end justify-between p-4 sm:p-5 text-white"
+                    imgClassName="transition-transform duration-700 ease-out group-hover:scale-[1.03]"
+                  >
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
+                    <div className="relative z-10 flex w-full items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-md bg-black/50 px-3 py-1.5 text-xs font-medium backdrop-blur-xs">
+                        <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                        {article.categoryName} Visual Desk
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-black/55 px-3 py-1 text-xs font-semibold text-white backdrop-blur-xs group-hover:bg-black/80 transition-colors">
+                        <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        {lightboxImages.length > 1
+                          ? `View All ${lightboxImages.length} Photos`
+                          : "Expand Photo"}
+                      </span>
+                    </div>
+                  </EditorialImage>
+                </button>
+                <figcaption className="flex flex-col gap-0.5 px-4 py-3 text-xs text-[var(--text-secondary)] sm:flex-row sm:items-center sm:justify-between">
+                  <span>
+                    {article.coverCaption ??
+                      `TrendingLines Visual Desk — ${article.title}`}
+                  </span>
+                  <span className="shrink-0 text-[11px] text-[var(--text-muted)]">
+                    {article.coverCredit ?? `Edition (${article.slug})`}
+                  </span>
+                </figcaption>
+              </figure>
+            )}
 
             {/* NDTV-Style Story Highlights Card */}
             {keyHighlights.length > 0 && (
@@ -1315,6 +1371,9 @@ export function ArticleDetailClient({
                     .map((s) => s.video?.url)
                     .filter((u): u is string => Boolean(u)),
                 );
+                if (mainLeadVideo?.url) {
+                  inlineVideoUrls.add(mainLeadVideo.url);
+                }
                 const extraVideos = (article.videos ?? []).filter(
                   (v) => !inlineVideoUrls.has(v.url),
                 );

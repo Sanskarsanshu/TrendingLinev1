@@ -40,6 +40,7 @@ interface ExtractedMedia {
   coverImage?: string;
   coverCaption?: string;
   coverCredit?: string;
+  leadVideo?: ArticleVideoItem;
   gallery?: ArticleImageItem[];
   videos?: ArticleVideoItem[];
   sections: ArticleFixture["sections"];
@@ -140,6 +141,7 @@ function extractMediaAndSections(
     coverImage?: string;
     coverCaption?: string;
     coverCredit?: string;
+    leadVideo?: unknown;
     gallery?: unknown[];
     videos?: unknown[];
     content?: Array<{
@@ -208,6 +210,8 @@ function extractMediaAndSections(
     sections = [{ paragraphs: [fallbackExcerpt] }];
   }
 
+  const leadVideo = normalizeVideoItem(obj.leadVideo) ?? undefined;
+
   return {
     coverImage:
       resolveMediaUrl(
@@ -221,6 +225,7 @@ function extractMediaAndSections(
       typeof obj.coverCredit === "string" && obj.coverCredit.trim()
         ? obj.coverCredit.trim()
         : undefined,
+    leadVideo,
     gallery: galleryItems.length > 0 ? galleryItems : undefined,
     videos: videoItems.length > 0 ? videoItems : undefined,
     sections,
@@ -278,6 +283,7 @@ export function mapPublicArticleToFixture(
     coverImage,
     coverCaption,
     coverCredit: extracted.coverCredit,
+    leadVideo: extracted.leadVideo,
     gallery: extracted.gallery,
     videos: extracted.videos,
     sections: extracted.sections,

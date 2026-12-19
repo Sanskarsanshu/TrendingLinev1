@@ -268,6 +268,12 @@ export function ArticleComposerForm({
   const [coverCredit, setCoverCredit] = React.useState("");
   const [uploadingCover, setUploadingCover] = React.useState(false);
 
+  const [leadVideo, setLeadVideo] = React.useState<ArticleVideoItem | null>(
+    null,
+  );
+  const [leadVideoUrlInput, setLeadVideoUrlInput] = React.useState("");
+  const [uploadingLeadVideo, setUploadingLeadVideo] = React.useState(false);
+
   const [gallery, setGallery] = React.useState<GallerySlideDraft[]>([]);
   const [uploadingGallery, setUploadingGallery] = React.useState(false);
   const [galleryUrlInput, setGalleryUrlInput] = React.useState("");
@@ -318,6 +324,7 @@ export function ArticleComposerForm({
           coverImage?: string;
           coverCaption?: string;
           coverCredit?: string;
+          leadVideo?: ArticleVideoItem;
           gallery?: ArticleImageItem[];
           videos?: ArticleVideoItem[];
         };
@@ -353,6 +360,15 @@ export function ArticleComposerForm({
                 ...(g.label ? { label: g.label } : {}),
               })),
           );
+        }
+        if (cJson.leadVideo && typeof cJson.leadVideo.url === "string" && cJson.leadVideo.url.trim()) {
+          setLeadVideo({
+            url: resolveMediaUrl(cJson.leadVideo.url) ?? cJson.leadVideo.url,
+            caption: cJson.leadVideo.caption ?? "",
+            ...(cJson.leadVideo.title ? { title: cJson.leadVideo.title } : {}),
+            ...(cJson.leadVideo.credit ? { credit: cJson.leadVideo.credit } : {}),
+            ...(cJson.leadVideo.mimeType ? { mimeType: cJson.leadVideo.mimeType } : {}),
+          });
         }
         if (Array.isArray(cJson.videos)) {
           setVideos(
@@ -430,6 +446,19 @@ export function ArticleComposerForm({
       ...(coverPreviewUrl ? { coverImage: coverPreviewUrl } : {}),
       ...(coverCaption.trim() ? { coverCaption: coverCaption.trim() } : {}),
       ...(coverCredit.trim() ? { coverCredit: coverCredit.trim() } : {}),
+      ...(leadVideo?.url?.trim()
+        ? {
+            leadVideo: {
+              url: leadVideo.url.trim(),
+              caption: leadVideo.caption.trim() || title || "Lead Story Video",
+              ...(leadVideo.title?.trim() ? { title: leadVideo.title.trim() } : {}),
+              ...(leadVideo.credit?.trim() ? { credit: leadVideo.credit.trim() } : {}),
+              ...(leadVideo.mimeType?.trim()
+                ? { mimeType: leadVideo.mimeType.trim() }
+                : {}),
+            },
+          }
+        : {}),
       ...(cleanedGallery.length > 0 ? { gallery: cleanedGallery } : {}),
       ...(cleanedVideos.length > 0 ? { videos: cleanedVideos } : {}),
       ...(sections.length > 0 ? { sections } : {}),
@@ -834,23 +863,22 @@ export function ArticleComposerForm({
         }
 
         const sizeMb = (sizeBytes / (1024 * 1024)).toFixed(1);
-        setVideos((prev) => [
-          ...prev,
-          {
-            id: `video-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            url: storedUrl,
-            title: baseLabel.slice(0, 60),
-            caption: baseLabel,
-            credit: "TrendingLines Video Desk",
-            mimeType,
-            sizeMb,
-          },
-        ]);
+        const draftItem: VideoClipDraft = {
+          id: `video-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          url: storedUrl,
+          title: baseLabel.slice(0, 60),
+          caption: baseLabel,
+          credit: "TrendingLines Video Desk",
+          mimeType,
+          sizeMb,
+        };
+        setVideos((prev) => [...prev, draftItem]);
+        setLeadVideo((currentLead) => currentLead ?? draftItem);
         addedCount += 1;
       }
       if (addedCount > 0) {
         toast(
-          `${addedCount} ${addedCount === 1 ? "video" : "videos"} uploaded & attached`,
+          `${addedCount} ${addedCount === 1 ? "video" : "videos"} uploaded & set in story`,
         );
       }
     } catch (err) {
@@ -868,21 +896,80 @@ export function ArticleComposerForm({
     const trimmed = videoUrlInput.trim();
     if (!trimmed) return;
     if (!/^https?:\/\//i.test(trimmed) && !trimmed.startsWith("/")) {
-      toast("Enter a valid https:// video URL (MP4, WebM, YouTube, or Vimeo).");
+      toast(
+        "Enter a valid https:// video URL (YouTube, Vimeo, Dailymotion, Instagram, Drive, or MP4).",
+      );
       return;
     }
-    setVideos((prev) => [
-      ...prev,
-      {
-        id: `video-${Date.now()}`,
-        url: resolveMediaUrl(trimmed) ?? trimmed,
-        title: `Video Report ${prev.length + 1}`,
-        caption: title || "Editorial video briefing",
-        credit: "TrendingLines Broadcast Desk",
-      },
-    ]);
+    const newItem: VideoClipDraft = {
+      id: `video-${Date.now()}`,
+      url: resolveMediaUrl(trimmed) ?? trimmed,
+      title: `Video Report ${videos.length + 1}`,
+      caption: title || "Editorial video briefing",
+      credit: "TrendingLines Broadcast Desk",
+    };
+    setVideos((prev) => [...prev, newItem]);
+    setLeadVideo((currentLead) => currentLead ?? newItem);
     setVideoUrlInput("");
-    toast("Video added to article");
+    toast("Video added to story & main lead slot");
+  };
+
+  const handleLeadVideoFileUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !validateVideoFile(file)) return;
+
+    setUploadingLeadVideo(true);
+    try {
+      const baseLabel = file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
+      let storedUrl = URL.createObjectURL(file);
+      let mimeType = file.type || "video/mp4";
+
+      if (isAuthenticated) {
+        const asset = await apiClient.editor.uploadVideoFile(file, {
+          altText: baseLabel.slice(0, 140),
+          caption: coverCaption.trim() || baseLabel,
+        });
+        storedUrl = resolveMediaUrl(asset.publicUrl) ?? storedUrl;
+        mimeType = asset.mimeType || mimeType;
+      }
+
+      setLeadVideo({
+        url: storedUrl,
+        title: title.trim() || baseLabel.slice(0, 60),
+        caption: coverCaption.trim() || baseLabel,
+        credit: coverCredit.trim() || "TrendingLines Video Desk",
+        mimeType,
+      });
+      toast("Main lead video uploaded & attached");
+    } catch (err) {
+      toast(
+        err instanceof ApiClientError ? err.message : "Lead video upload failed.",
+      );
+    } finally {
+      setUploadingLeadVideo(false);
+    }
+  };
+
+  const handleApplyLeadVideoUrl = () => {
+    const trimmed = leadVideoUrlInput.trim();
+    if (!trimmed) return;
+    if (!/^https?:\/\//i.test(trimmed) && !trimmed.startsWith("/")) {
+      toast(
+        "Enter a valid https:// video link (YouTube, Vimeo, Dailymotion, Google Drive, Instagram, Facebook, or MP4).",
+      );
+      return;
+    }
+    setLeadVideo({
+      url: resolveMediaUrl(trimmed) ?? trimmed,
+      title: title.trim() || "Lead Video Report",
+      caption: coverCaption.trim() || title || "Editorial video briefing",
+      credit: coverCredit.trim() || "Video Desk",
+    });
+    setLeadVideoUrlInput("");
+    toast("Main lead video URL applied");
   };
 
   const moveVideoItem = (index: number, delta: -1 | 1) => {
@@ -1328,6 +1415,26 @@ export function ArticleComposerForm({
                           </button>
                           <button
                             type="button"
+                            onClick={() => {
+                              setLeadVideo({
+                                url: vid.url,
+                                title: vid.title,
+                                caption: vid.caption,
+                                credit: vid.credit,
+                                mimeType: vid.mimeType,
+                              });
+                              toast("Set as main story hero video");
+                            }}
+                            className={`cb-btn cb-btn-sm ${
+                              leadVideo?.url === vid.url
+                                ? "bg-[var(--cb-primary-soft)] text-[var(--cb-primary-ink)] font-semibold"
+                                : ""
+                            }`}
+                          >
+                            {leadVideo?.url === vid.url ? "Main Hero Video" : "Set as Main Video"}
+                          </button>
+                          <button
+                            type="button"
                             onClick={() =>
                               insertSnippet(
                                 `\n\n![video:${vid.caption || vid.title || "Video report"}](${vid.url})\n`,
@@ -1430,7 +1537,10 @@ export function ArticleComposerForm({
               <div className="flex justify-between">
                 <span className="cb-faint">Media Attached</span>
                 <strong>
-                  {(coverPreviewUrl ? 1 : 0) + gallery.length} photos · {videos.length} videos
+                  {(coverPreviewUrl ? 1 : 0) + gallery.length} photos ·{" "}
+                  {(leadVideo ? 1 : 0) +
+                    videos.filter((v) => v.url !== leadVideo?.url).length}{" "}
+                  videos
                 </strong>
               </div>
               <div className="flex justify-between">
@@ -1535,9 +1645,17 @@ export function ArticleComposerForm({
           </div>
 
           <div className="cb-pane space-y-3 p-5 max-sm:p-4">
-            <h2 className="cb-faint text-xs font-bold uppercase tracking-wider">
-              Featured Cover Image
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="cb-faint text-xs font-bold uppercase tracking-wider">
+                Featured Lead Media (Photo &amp; Video)
+              </h2>
+              {leadVideo && (
+                <span className="rounded px-1.5 py-0.5 text-[10px] font-bold bg-[var(--cb-up-soft)] text-[var(--cb-up)]">
+                  VIDEO HERO ACTIVE
+                </span>
+              )}
+            </div>
+
             {coverPreviewUrl && (
               <div className="overflow-hidden rounded-[14px] border border-[var(--cb-line)]">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1555,7 +1673,7 @@ export function ArticleComposerForm({
                   ? "Optimizing WebP & uploading..."
                   : featuredImageId || coverPreviewUrl
                     ? "Replace cover photo"
-                    : "Upload cover (JPEG, PNG, WEBP <= 5 MB)"}
+                    : "Upload cover photo (JPEG, PNG, WEBP <= 5 MB)"}
               </span>
               <input
                 type="file"
@@ -1571,7 +1689,7 @@ export function ArticleComposerForm({
                 aria-label="Cover image URL"
                 value={coverUrlInput}
                 onChange={(e) => setCoverUrlInput(e.target.value)}
-                placeholder="Or paste cover URL"
+                placeholder="Or paste cover photo URL"
                 className="cb-input !h-8 flex-1 text-xs"
               />
               <button
@@ -1583,12 +1701,73 @@ export function ArticleComposerForm({
               </button>
             </div>
 
+            <div className="space-y-2.5 border-t border-[var(--cb-line)] pt-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="flex items-center gap-1.5 text-xs font-semibold">
+                  <Film size={14} aria-hidden="true" />
+                  Main Lead Video (YouTube, Vimeo, MP4, Any Link)
+                </p>
+                {leadVideo && (
+                  <button
+                    type="button"
+                    onClick={() => setLeadVideo(null)}
+                    className="text-[11px] font-semibold text-red-500 hover:underline"
+                  >
+                    Remove Video
+                  </button>
+                )}
+              </div>
+
+              {leadVideo && (
+                <ArticleVideoPlayer
+                  video={leadVideo}
+                  compact
+                  posterUrl={coverPreviewUrl ?? undefined}
+                />
+              )}
+
+              <label className="cb-well flex cursor-pointer items-center justify-center gap-2 rounded-[14px] border border-dashed border-[var(--cb-line-2)] px-4 py-2.5 text-center text-xs font-semibold transition-colors hover:bg-[var(--cb-glass-2)]">
+                <Video size={15} aria-hidden="true" />
+                <span>
+                  {uploadingLeadVideo
+                    ? "Uploading lead video..."
+                    : leadVideo
+                      ? "Replace lead video (MP4/WebM/MOV <= 50 MB)"
+                      : "Upload lead video (MP4/WebM/MOV <= 50 MB)"}
+                </span>
+                <input
+                  type="file"
+                  accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
+                  onChange={(e) => void handleLeadVideoFileUpload(e)}
+                  className="sr-only"
+                />
+              </label>
+
+              <div className="flex gap-1.5">
+                <input
+                  type="url"
+                  aria-label="Main lead video URL"
+                  value={leadVideoUrlInput}
+                  onChange={(e) => setLeadVideoUrlInput(e.target.value)}
+                  placeholder="YouTube, Shorts, Vimeo, Drive, Reel, or MP4 URL"
+                  className="cb-input !h-8 flex-1 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={handleApplyLeadVideoUrl}
+                  className="cb-btn cb-btn-sm shrink-0"
+                >
+                  Use Video
+                </button>
+              </div>
+            </div>
+
             <input
               type="text"
               aria-label="Cover caption"
               value={coverCaption}
               onChange={(e) => setCoverCaption(e.target.value)}
-              placeholder="Cover photograph caption"
+              placeholder="Lead photo/video caption"
               className="cb-input !h-8 text-xs"
             />
             <input
@@ -1596,7 +1775,7 @@ export function ArticleComposerForm({
               aria-label="Cover photo credit"
               value={coverCredit}
               onChange={(e) => setCoverCredit(e.target.value)}
-              placeholder="Photo credit (e.g. Visual Desk)"
+              placeholder="Visual credit (e.g. Visual / Video Desk)"
               className="cb-input !h-8 text-xs"
             />
           </div>
@@ -1665,20 +1844,28 @@ export function ArticleComposerForm({
               /{category}/{computedSlug || "untitled"}
             </span>
           </div>
-          {coverPreviewUrl && (
-            <figure className="overflow-hidden rounded-[14px] border border-[var(--cb-line)]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={coverPreviewUrl}
-                alt="Cover preview"
-                className="aspect-[16/9] w-full object-cover"
-              />
-              {(coverCaption || coverCredit) && (
-                <figcaption className="cb-muted px-3 py-2 text-[11px]">
-                  {coverCaption} {coverCredit ? `· ${coverCredit}` : ""}
-                </figcaption>
-              )}
-            </figure>
+          {leadVideo ? (
+            <ArticleVideoPlayer
+              video={leadVideo}
+              compact
+              posterUrl={coverPreviewUrl ?? undefined}
+            />
+          ) : (
+            coverPreviewUrl && (
+              <figure className="overflow-hidden rounded-[14px] border border-[var(--cb-line)]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={coverPreviewUrl}
+                  alt="Cover preview"
+                  className="aspect-[16/9] w-full object-cover"
+                />
+                {(coverCaption || coverCredit) && (
+                  <figcaption className="cb-muted px-3 py-2 text-[11px]">
+                    {coverCaption} {coverCredit ? `· ${coverCredit}` : ""}
+                  </figcaption>
+                )}
+              </figure>
+            )
           )}
           <h3 className="font-serif text-xl font-bold leading-snug">
             {title || "Untitled Story"}
