@@ -11,6 +11,7 @@ import {
   Calendar,
   Eye,
   EyeOff,
+  Film,
   Heading2,
   ImagePlus,
   Images,
@@ -23,12 +24,19 @@ import {
   Save,
   Send,
   Trash2,
+  Video,
 } from "lucide-react";
 import { useAuth } from "@/components/shared/AuthProvider";
+import { ArticleVideoPlayer } from "@/components/shared/ArticleVideoPlayer";
 import { CorbelSheet } from "@/components/ui/corbel-sales-dashboard";
 import { useEditorStudio } from "@/components/editor/EditorStudioContext";
 import { apiClient, ApiClientError, resolveMediaUrl } from "@/lib/api-client";
-import { CATEGORIES, type ArticleFixture, type ArticleImageItem } from "@/lib/mock-data";
+import {
+  CATEGORIES,
+  type ArticleFixture,
+  type ArticleImageItem,
+  type ArticleVideoItem,
+} from "@/lib/mock-data";
 
 export interface ArticleComposerFormProps {
   mode: "create" | "edit";
@@ -48,6 +56,17 @@ interface GallerySlideDraft extends ArticleImageItem {
   id: string;
   sizeKb?: number;
 }
+
+interface VideoClipDraft extends ArticleVideoItem {
+  id: string;
+  sizeMb?: string;
+}
+
+const ALLOWED_VIDEO_TYPES = [
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+] as const;
 
 function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -79,7 +98,8 @@ function parseBodyToSections(bodyText: string): ArticleFixture["sections"] {
       current.paragraphs.length > 0 ||
       (current.bullets && current.bullets.length > 0) ||
       current.quote ||
-      current.image
+      current.image ||
+      current.video
     ) {
       sections.push(current);
       current = { paragraphs: [] };
@@ -107,6 +127,19 @@ function parseBodyToSections(bodyText: string): ArticleFixture["sections"] {
         .split("\n")
         .map((l) => l.replace(/^>\s?/, "").trim())
         .join(" ");
+      continue;
+    }
+
+    const vidMatch = block.match(/^!\[video:(.*?)\]\((.+?)\)$/);
+    if (vidMatch) {
+      const caption = (vidMatch[1] ?? "").trim() || "Editorial video dispatch";
+      const url = (vidMatch[2] ?? "").trim();
+      if (url) {
+        if (current.video) {
+          flushIfNonEmpty();
+        }
+        current.video = { url, caption };
+      }
       continue;
     }
 
@@ -157,6 +190,11 @@ function reconstructRawMarkdown(contentJson: unknown): string {
       if (sec.quote) parts.push(`> ${sec.quote}`);
       if (sec.image?.url) {
         parts.push(`![${sec.image.caption || "Photo"}](${sec.image.url})`);
+      }
+      if (sec.video?.url) {
+        parts.push(
+          `![video:${sec.video.caption || sec.video.title || "Video"}](${sec.video.url})`,
+        );
       }
     }
     return parts.join("\n\n");
@@ -234,6 +272,10 @@ export function ArticleComposerForm({
   const [uploadingGallery, setUploadingGallery] = React.useState(false);
   const [galleryUrlInput, setGalleryUrlInput] = React.useState("");
 
+  const [videos, setVideos] = React.useState<VideoClipDraft[]>([]);
+  const [uploadingVideos, setUploadingVideos] = React.useState(false);
+  const [videoUrlInput, setVideoUrlInput] = React.useState("");
+
   const [previewOpen, setPreviewOpen] = React.useState(false);
 
   const selectableCategories =
@@ -277,6 +319,7 @@ export function ArticleComposerForm({
           coverCaption?: string;
           coverCredit?: string;
           gallery?: ArticleImageItem[];
+          videos?: ArticleVideoItem[];
         };
 
         const resolvedCover =
@@ -308,6 +351,20 @@ export function ArticleComposerForm({
                 caption: g.caption ?? "",
                 ...(g.credit ? { credit: g.credit } : {}),
                 ...(g.label ? { label: g.label } : {}),
+              })),
+          );
+        }
+        if (Array.isArray(cJson.videos)) {
+          setVideos(
+            cJson.videos
+              .filter((v) => v && typeof v.url === "string" && v.url.trim())
+              .map((v, idx) => ({
+                id: `video-${idx}-${Date.now()}`,
+                url: resolveMediaUrl(v.url) ?? v.url,
+                caption: v.caption ?? "",
+                ...(v.title ? { title: v.title } : {}),
+                ...(v.credit ? { credit: v.credit } : {}),
+                ...(v.mimeType ? { mimeType: v.mimeType } : {}),
               })),
           );
         }
@@ -356,6 +413,16 @@ export function ArticleComposerForm({
         ...(item.credit?.trim() ? { credit: item.credit.trim() } : {}),
       }));
 
+    const cleanedVideos: ArticleVideoItem[] = videos
+      .filter((item) => item.url.trim())
+      .map((item, idx) => ({
+        url: item.url.trim(),
+        caption: item.caption.trim() || `Video clip ${idx + 1} — ${title}`,
+        ...(item.title?.trim() ? { title: item.title.trim() } : {}),
+        ...(item.credit?.trim() ? { credit: item.credit.trim() } : {}),
+        ...(item.mimeType?.trim() ? { mimeType: item.mimeType.trim() } : {}),
+      }));
+
     return {
       type: "doc",
       format,
@@ -364,6 +431,7 @@ export function ArticleComposerForm({
       ...(coverCaption.trim() ? { coverCaption: coverCaption.trim() } : {}),
       ...(coverCredit.trim() ? { coverCredit: coverCredit.trim() } : {}),
       ...(cleanedGallery.length > 0 ? { gallery: cleanedGallery } : {}),
+      ...(cleanedVideos.length > 0 ? { videos: cleanedVideos } : {}),
       ...(sections.length > 0 ? { sections } : {}),
       content: body
         .split(/\n\n+/)
@@ -720,6 +788,117 @@ export function ArticleComposerForm({
     });
   };
 
+  const validateVideoFile = (file: File): boolean => {
+    const lower = file.name.toLowerCase();
+    const extAllowed =
+      lower.endsWith(".mp4") || lower.endsWith(".webm") || lower.endsWith(".mov");
+    const mimeAllowed = (ALLOWED_VIDEO_TYPES as readonly string[]).includes(
+      file.type,
+    );
+    if (!mimeAllowed && !extAllowed) {
+      toast(`${file.name}: Only MP4, WebM, or MOV video files are allowed.`);
+      return false;
+    }
+    if (file.size > 50 * 1024 * 1024) {
+      toast(`${file.name}: Video must be 50 MB or smaller.`);
+      return false;
+    }
+    return true;
+  };
+
+  const handleVideoFilesUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (files.length === 0) return;
+
+    setUploadingVideos(true);
+    let addedCount = 0;
+    try {
+      for (const file of files) {
+        if (!validateVideoFile(file)) continue;
+        const baseLabel = file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
+        let storedUrl = URL.createObjectURL(file);
+        let mimeType = file.type || "video/mp4";
+        let sizeBytes = file.size;
+
+        if (isAuthenticated) {
+          const asset = await apiClient.editor.uploadVideoFile(file, {
+            altText: baseLabel.slice(0, 140),
+            caption: baseLabel,
+          });
+          storedUrl = resolveMediaUrl(asset.publicUrl) ?? storedUrl;
+          mimeType = asset.mimeType || mimeType;
+          sizeBytes = asset.sizeBytes || sizeBytes;
+        }
+
+        const sizeMb = (sizeBytes / (1024 * 1024)).toFixed(1);
+        setVideos((prev) => [
+          ...prev,
+          {
+            id: `video-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            url: storedUrl,
+            title: baseLabel.slice(0, 60),
+            caption: baseLabel,
+            credit: "TrendingLines Video Desk",
+            mimeType,
+            sizeMb,
+          },
+        ]);
+        addedCount += 1;
+      }
+      if (addedCount > 0) {
+        toast(
+          `${addedCount} ${addedCount === 1 ? "video" : "videos"} uploaded & attached`,
+        );
+      }
+    } catch (err) {
+      toast(
+        err instanceof ApiClientError
+          ? err.message
+          : "Video upload encountered an error.",
+      );
+    } finally {
+      setUploadingVideos(false);
+    }
+  };
+
+  const handleAddVideoUrl = () => {
+    const trimmed = videoUrlInput.trim();
+    if (!trimmed) return;
+    if (!/^https?:\/\//i.test(trimmed) && !trimmed.startsWith("/")) {
+      toast("Enter a valid https:// video URL (MP4, WebM, YouTube, or Vimeo).");
+      return;
+    }
+    setVideos((prev) => [
+      ...prev,
+      {
+        id: `video-${Date.now()}`,
+        url: resolveMediaUrl(trimmed) ?? trimmed,
+        title: `Video Report ${prev.length + 1}`,
+        caption: title || "Editorial video briefing",
+        credit: "TrendingLines Broadcast Desk",
+      },
+    ]);
+    setVideoUrlInput("");
+    toast("Video added to article");
+  };
+
+  const moveVideoItem = (index: number, delta: -1 | 1) => {
+    const targetIdx = index + delta;
+    if (targetIdx < 0 || targetIdx >= videos.length) return;
+    setVideos((prev) => {
+      const next = [...prev];
+      const itemA = next[index];
+      const itemB = next[targetIdx];
+      if (!itemA || !itemB) return prev;
+      next[index] = itemB;
+      next[targetIdx] = itemA;
+      return next;
+    });
+  };
+
   if (loadingArticle) {
     return (
       <div className="cb-pane flex min-h-[280px] flex-col items-center justify-center gap-3 p-8 text-center">
@@ -1021,6 +1200,173 @@ export function ArticleComposerForm({
             )}
           </section>
 
+          {/* Video Reports & Clips Uploader */}
+          <section className="cb-pane space-y-4 p-5 max-sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="flex items-center gap-2 text-[15px] font-semibold">
+                  <Film size={16} aria-hidden="true" />
+                  Article Videos &amp; Clips (MP4, WebM, MOV)
+                </h2>
+                <p className="cb-faint mt-0.5 text-xs">
+                  Upload newsroom video reports (up to 50 MB each) or attach YouTube/Vimeo/MP4 URLs. Insert clips inline or attach below the lead.
+                </p>
+              </div>
+              <label className="cb-btn cb-btn-sm cursor-pointer">
+                <Video size={14} aria-hidden="true" />
+                <span>
+                  {uploadingVideos ? "Uploading Video..." : "Upload Video"}
+                </span>
+                <input
+                  type="file"
+                  multiple
+                  accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
+                  onChange={(e) => void handleVideoFilesUpload(e)}
+                  className="sr-only"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                type="url"
+                aria-label="Add video by URL"
+                value={videoUrlInput}
+                onChange={(e) => setVideoUrlInput(e.target.value)}
+                placeholder="Or paste https://... (.mp4, .webm, YouTube, or Vimeo URL)"
+                className="cb-input flex-1 text-xs"
+              />
+              <button
+                type="button"
+                onClick={handleAddVideoUrl}
+                className="cb-btn cb-btn-sm shrink-0"
+              >
+                <Plus size={14} aria-hidden="true" />
+                Add Video URL
+              </button>
+            </div>
+
+            {videos.length === 0 ? (
+              <div className="cb-well rounded-[14px] border border-dashed border-[var(--cb-line-2)] p-6 text-center text-xs cb-faint">
+                No videos attached yet. Upload an MP4/WebM/MOV clip or paste a video link to embed in the story.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {videos.map((vid, idx) => (
+                  <div
+                    key={vid.id}
+                    className="cb-well grid gap-3 rounded-[16px] p-3.5 sm:grid-cols-[200px_1fr]"
+                  >
+                    <div className="overflow-hidden rounded-[10px] border border-[var(--cb-line)] bg-black">
+                      <ArticleVideoPlayer video={vid} compact />
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <input
+                          type="text"
+                          aria-label={`Video ${idx + 1} title`}
+                          value={vid.title ?? ""}
+                          onChange={(e) =>
+                            setVideos((prev) =>
+                              prev.map((v) =>
+                                v.id === vid.id ? { ...v, title: e.target.value } : v,
+                              ),
+                            )
+                          }
+                          placeholder="Video headline / label"
+                          className="cb-input !h-8 text-xs"
+                        />
+                        <input
+                          type="text"
+                          aria-label={`Video ${idx + 1} credit`}
+                          value={vid.credit ?? ""}
+                          onChange={(e) =>
+                            setVideos((prev) =>
+                              prev.map((v) =>
+                                v.id === vid.id ? { ...v, credit: e.target.value } : v,
+                              ),
+                            )
+                          }
+                          placeholder="Video credit (e.g. Bureau Camera)"
+                          className="cb-input !h-8 text-xs"
+                        />
+                      </div>
+                      <input
+                        type="text"
+                        aria-label={`Video ${idx + 1} caption`}
+                        value={vid.caption}
+                        onChange={(e) =>
+                          setVideos((prev) =>
+                            prev.map((v) =>
+                              v.id === vid.id ? { ...v, caption: e.target.value } : v,
+                            ),
+                          )
+                        }
+                        placeholder="Video description / caption"
+                        className="cb-input !h-8 text-xs"
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => moveVideoItem(idx, -1)}
+                            aria-label="Move video up"
+                            className="cb-btn cb-btn-sm disabled:opacity-40"
+                          >
+                            <ArrowUp size={12} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === videos.length - 1}
+                            onClick={() => moveVideoItem(idx, 1)}
+                            aria-label="Move video down"
+                            className="cb-btn cb-btn-sm disabled:opacity-40"
+                          >
+                            <ArrowDown size={12} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              insertSnippet(
+                                `\n\n![video:${vid.caption || vid.title || "Video report"}](${vid.url})\n`,
+                                "Inline video",
+                              )
+                            }
+                            className="cb-btn cb-btn-sm"
+                          >
+                            Insert Inline
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {vid.sizeMb && (
+                            <span className="cb-faint font-mono text-[10px]">
+                              {vid.sizeMb} MB Video
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            aria-label="Remove video"
+                            onClick={() =>
+                              setVideos((prev) =>
+                                prev.filter((v) => v.id !== vid.id),
+                              )
+                            }
+                            className="cb-btn cb-btn-ghost cb-btn-sm text-red-500"
+                          >
+                            <Trash2 size={13} aria-hidden="true" />
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
           {/* Live Google SERP Preview */}
           <section className="cb-pane space-y-4 p-5 max-sm:p-4">
             <div className="flex items-center justify-between gap-2">
@@ -1082,9 +1428,9 @@ export function ArticleComposerForm({
                 <strong>{articleStatus}</strong>
               </div>
               <div className="flex justify-between">
-                <span className="cb-faint">Photos Attached</span>
+                <span className="cb-faint">Media Attached</span>
                 <strong>
-                  {(coverPreviewUrl ? 1 : 0) + gallery.length} total
+                  {(coverPreviewUrl ? 1 : 0) + gallery.length} photos · {videos.length} videos
                 </strong>
               </div>
               <div className="flex justify-between">
@@ -1297,7 +1643,7 @@ export function ArticleComposerForm({
         footer={
           <div className="flex w-full items-center justify-between gap-2">
             <span className="cb-faint text-xs">
-              {wordCount} words · {gallery.length} gallery photos · {format}
+              {wordCount} words · {gallery.length} photos · {videos.length} videos · {format}
             </span>
             <button
               type="button"
@@ -1369,9 +1715,22 @@ export function ArticleComposerForm({
                     />
                   </figure>
                 )}
+                {sec.video && <ArticleVideoPlayer video={sec.video} compact />}
               </div>
             ))}
           </div>
+          {videos.length > 0 && (
+            <div className="space-y-2 border-t border-[var(--cb-line)] pt-3">
+              <p className="cb-faint text-xs font-bold uppercase tracking-wider">
+                Attached Videos ({videos.length})
+              </p>
+              <div className="grid gap-3">
+                {videos.map((v) => (
+                  <ArticleVideoPlayer key={v.id} video={v} compact />
+                ))}
+              </div>
+            </div>
+          )}
           {gallery.length > 0 && (
             <div className="space-y-2 border-t border-[var(--cb-line)] pt-3">
               <p className="cb-faint text-xs font-bold uppercase tracking-wider">

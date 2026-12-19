@@ -43,6 +43,14 @@ export interface ArticleImageItem {
   label?: string;
 }
 
+export interface ArticleVideoItem {
+  url: string;
+  title?: string;
+  caption: string;
+  credit?: string;
+  mimeType?: string;
+}
+
 export interface ArticleFixture {
   id: string;
   title: string;
@@ -69,12 +77,14 @@ export interface ArticleFixture {
   coverCaption?: string;
   coverCredit?: string;
   gallery?: ArticleImageItem[];
+  videos?: ArticleVideoItem[];
   sections: {
     heading?: string;
     paragraphs: string[];
     bullets?: string[];
     quote?: string;
     image?: ArticleImageItem;
+    video?: ArticleVideoItem;
   }[];
 }
 

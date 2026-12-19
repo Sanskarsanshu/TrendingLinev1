@@ -11,8 +11,12 @@ import {
   Post,
   Query,
   Req,
+  UploadedFile,
+  UseInterceptors,
 } from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
 import type { Request } from "express";
+import { MAX_VIDEO_UPLOAD_BYTES } from "../media/video-magic";
 import {
   CurrentUser,
   RequirePermissions,
@@ -172,6 +176,33 @@ export class EditorController {
     @Body(new ZodValidationPipe(UploadMediaFileSchema)) dto: UploadMediaFileDto,
   ) {
     return this.editorService.uploadMediaFile(principal, dto);
+  }
+
+  @RequirePermissions("article:create")
+  @Post("media/upload-video")
+  @UseInterceptors(
+    FileInterceptor("file", {
+      limits: { fileSize: MAX_VIDEO_UPLOAD_BYTES },
+    }),
+  )
+  uploadVideoFile(
+    @CurrentUser() principal: AuthenticatedPrincipal,
+    @UploadedFile()
+    file:
+      | {
+          buffer: Buffer;
+          originalname: string;
+          mimetype: string;
+          size: number;
+        }
+      | undefined,
+    @Body("caption") caption?: string,
+    @Body("altText") altText?: string,
+  ) {
+    return this.editorService.uploadVideoFile(principal, file, {
+      caption,
+      altText,
+    });
   }
 
   @RequirePermissions("comment:moderate_assigned")

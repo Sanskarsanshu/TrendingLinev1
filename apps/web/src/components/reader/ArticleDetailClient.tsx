@@ -35,6 +35,7 @@ import {
 } from "@/components/reader/ArticlePhotoGallery";
 import { EditorialImage } from "@/components/reader/EditorialImage";
 import { AdSlot } from "@/components/shared/AdSlot";
+import { ArticleVideoPlayer } from "@/components/shared/ArticleVideoPlayer";
 import { useAuth } from "@/components/shared/AuthProvider";
 import { triggerNotificationsSync } from "@/components/shared/useNotifications";
 import { Badge } from "@/components/ui/Badge";
@@ -1256,6 +1257,8 @@ export function ArticleDetailClient({
                     </figure>
                   )}
 
+                  {section.video && <ArticleVideoPlayer video={section.video} />}
+
                   {idx === galleryPositionIdx &&
                     article.gallery &&
                     article.gallery.length > 1 && (
@@ -1305,6 +1308,33 @@ export function ArticleDetailClient({
                   )}
                 </React.Fragment>
               ))}
+
+              {(() => {
+                const inlineVideoUrls = new Set(
+                  article.sections
+                    .map((s) => s.video?.url)
+                    .filter((u): u is string => Boolean(u)),
+                );
+                const extraVideos = (article.videos ?? []).filter(
+                  (v) => !inlineVideoUrls.has(v.url),
+                );
+                if (extraVideos.length === 0) return null;
+                return (
+                  <div className="not-prose my-8 space-y-4">
+                    <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] pb-2">
+                      <span className="h-2 w-2 rounded-full bg-[#c81e2b]" />
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-primary)]">
+                        Video {extraVideos.length === 1 ? "Report" : "Reports"}
+                      </h3>
+                    </div>
+                    <div className="space-y-4">
+                      {extraVideos.map((vid, vIdx) => (
+                        <ArticleVideoPlayer key={`${vid.url}-${vIdx}`} video={vid} compact />
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Clickable Story Topics / Tags */}

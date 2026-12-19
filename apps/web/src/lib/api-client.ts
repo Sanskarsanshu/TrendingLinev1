@@ -79,8 +79,10 @@ async function rawFetch<T>(
 ): Promise<{ data: T; meta?: PaginationMeta }> {
   const url = `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
   const headers = new Headers(options.headers);
+  const isFormData =
+    typeof FormData !== "undefined" && options.body instanceof FormData;
 
-  if (options.body !== undefined && !headers.has("Content-Type")) {
+  if (!isFormData && options.body !== undefined && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
@@ -102,7 +104,11 @@ async function rawFetch<T>(
       headers,
       credentials: "include",
       body:
-        options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        options.body !== undefined
+          ? isFormData
+            ? (options.body as FormData)
+            : JSON.stringify(options.body)
+          : undefined,
     });
   } catch (err) {
     throw new ApiClientError(
@@ -882,6 +888,27 @@ export const apiClient = {
           body: payload,
         })
       ).data,
+    uploadVideoFile: async (
+      file: File,
+      meta?: { altText?: string; caption?: string },
+    ) => {
+      const formData = new FormData();
+      formData.append("file", file);
+      if (meta?.altText?.trim()) formData.append("altText", meta.altText.trim());
+      if (meta?.caption?.trim()) formData.append("caption", meta.caption.trim());
+
+      return (
+        await rawFetch<{
+          id: string;
+          publicUrl: string;
+          mimeType: string;
+          sizeBytes: number;
+        }>("/editor/media/upload-video", {
+          method: "POST",
+          body: formData,
+        })
+      ).data;
+    },
     getArticle: async (id: string) =>
       (
         await rawFetch<{

@@ -1,5 +1,9 @@
 import { resolveMediaUrl, type PublicArticleItem } from "@/lib/api-client";
-import type { ArticleFixture, ArticleImageItem } from "@/lib/mock-data";
+import type {
+  ArticleFixture,
+  ArticleImageItem,
+  ArticleVideoItem,
+} from "@/lib/mock-data";
 
 const CATEGORY_GRADIENTS: Record<string, string> = {
   technology: "from-[#0b192c] via-[#132e57] to-[#175a67]",
@@ -37,7 +41,39 @@ interface ExtractedMedia {
   coverCaption?: string;
   coverCredit?: string;
   gallery?: ArticleImageItem[];
+  videos?: ArticleVideoItem[];
   sections: ArticleFixture["sections"];
+}
+
+function normalizeVideoItem(raw: unknown): ArticleVideoItem | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const rawUrl =
+    typeof obj.url === "string"
+      ? obj.url.trim()
+      : typeof obj.src === "string"
+        ? obj.src.trim()
+        : "";
+  const url = resolveMediaUrl(rawUrl);
+  if (!url) return null;
+  return {
+    url,
+    caption:
+      typeof obj.caption === "string" && obj.caption.trim()
+        ? obj.caption.trim()
+        : typeof obj.title === "string" && obj.title.trim()
+          ? obj.title.trim()
+          : "TrendingLines Video Dispatch",
+    ...(typeof obj.title === "string" && obj.title.trim()
+      ? { title: obj.title.trim() }
+      : {}),
+    ...(typeof obj.credit === "string" && obj.credit.trim()
+      ? { credit: obj.credit.trim() }
+      : {}),
+    ...(typeof obj.mimeType === "string" && obj.mimeType.trim()
+      ? { mimeType: obj.mimeType.trim() }
+      : {}),
+  };
 }
 
 function normalizeImageItem(raw: unknown): ArticleImageItem | null {
@@ -79,6 +115,14 @@ function normalizeSections(sections: ArticleFixture["sections"]): ArticleFixture
           },
         }
       : {}),
+    ...(sec.video
+      ? {
+          video: {
+            ...sec.video,
+            url: resolveMediaUrl(sec.video.url) ?? sec.video.url,
+          },
+        }
+      : {}),
   }));
 }
 
@@ -97,6 +141,7 @@ function extractMediaAndSections(
     coverCaption?: string;
     coverCredit?: string;
     gallery?: unknown[];
+    videos?: unknown[];
     content?: Array<{
       type?: string;
       attrs?: { src?: string; alt?: string; title?: string };
@@ -110,6 +155,12 @@ function extractMediaAndSections(
     ? obj.gallery
         .map(normalizeImageItem)
         .filter((x): x is ArticleImageItem => x !== null)
+    : [];
+
+  const videoItems: ArticleVideoItem[] = Array.isArray(obj.videos)
+    ? obj.videos
+        .map(normalizeVideoItem)
+        .filter((x): x is ArticleVideoItem => x !== null)
     : [];
 
   let sections: ArticleFixture["sections"] = [];
@@ -171,6 +222,7 @@ function extractMediaAndSections(
         ? obj.coverCredit.trim()
         : undefined,
     gallery: galleryItems.length > 0 ? galleryItems : undefined,
+    videos: videoItems.length > 0 ? videoItems : undefined,
     sections,
   };
 }
@@ -227,6 +279,7 @@ export function mapPublicArticleToFixture(
     coverCaption,
     coverCredit: extracted.coverCredit,
     gallery: extracted.gallery,
+    videos: extracted.videos,
     sections: extracted.sections,
   };
 }

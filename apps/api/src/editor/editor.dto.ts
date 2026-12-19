@@ -30,26 +30,44 @@ export const ScheduleArticleSchema = z.object({
 });
 export type ScheduleArticleDto = z.infer<typeof ScheduleArticleSchema>;
 
-export const RegisterMediaAssetSchema = z.object({
-  filename: z.string().trim().min(1).max(200),
-  mimeType: z.enum(["image/jpeg", "image/png", "image/webp", "image/gif"]),
-  sizeBytes: z.coerce.number().int().min(1).max(5 * 1024 * 1024),
-  width: z.coerce.number().int().min(1).max(10_000).optional(),
-  height: z.coerce.number().int().min(1).max(10_000).optional(),
-  altText: z.string().trim().max(300).optional(),
-  caption: z.string().trim().max(500).optional(),
-  publicUrl: z
-    .string()
-    .trim()
-    .max(500)
-    .refine(
-      (val) =>
-        val.startsWith("https://") ||
-        val.startsWith("/assets/") ||
-        val.startsWith("/uploads/"),
-      "Media publicUrl must be an https:// URL or local asset path.",
-    ),
-});
+export const RegisterMediaAssetSchema = z
+  .object({
+    filename: z.string().trim().min(1).max(200),
+    mimeType: z.enum([
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "image/gif",
+      "video/mp4",
+      "video/webm",
+      "video/quicktime",
+    ]),
+    sizeBytes: z.coerce.number().int().min(1).max(50 * 1024 * 1024),
+    width: z.coerce.number().int().min(1).max(10_000).optional(),
+    height: z.coerce.number().int().min(1).max(10_000).optional(),
+    altText: z.string().trim().max(300).optional(),
+    caption: z.string().trim().max(500).optional(),
+    publicUrl: z
+      .string()
+      .trim()
+      .max(500)
+      .refine(
+        (val) =>
+          val.startsWith("https://") ||
+          val.startsWith("/assets/") ||
+          val.startsWith("/uploads/"),
+        "Media publicUrl must be an https:// URL or local asset path.",
+      ),
+  })
+  .superRefine((val, ctx) => {
+    if (val.mimeType.startsWith("image/") && val.sizeBytes > 5 * 1024 * 1024) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["sizeBytes"],
+        message: "Images cannot exceed 5 MB.",
+      });
+    }
+  });
 export type RegisterMediaAssetDto = z.infer<typeof RegisterMediaAssetSchema>;
 
 export const UploadMediaFileSchema = z.object({

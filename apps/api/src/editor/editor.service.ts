@@ -678,6 +678,39 @@ export class EditorService {
     });
   }
 
+  async uploadVideoFile(
+    principal: AuthenticatedPrincipal,
+    file:
+      | {
+          buffer: Buffer;
+          originalname: string;
+          mimetype: string;
+          size: number;
+        }
+      | undefined,
+    meta?: { altText?: string; caption?: string },
+  ) {
+    if (!this.mediaStorage) {
+      throw new BadRequestException({
+        code: "STORAGE_UNAVAILABLE",
+        message: "Media storage service is not configured.",
+      });
+    }
+    if (!file || !file.buffer) {
+      throw new BadRequestException({
+        code: "MISSING_VIDEO_FILE",
+        message: "Attach a video file under the 'file' form field.",
+      });
+    }
+    return this.mediaStorage.uploadVideo(principal.id, {
+      buffer: file.buffer,
+      filename: file.originalname || "article-clip.mp4",
+      mimeType: file.mimetype || "video/mp4",
+      altText: meta?.altText?.trim() || undefined,
+      caption: meta?.caption?.trim() || undefined,
+    });
+  }
+
   async listScopedComments(
     principal: AuthenticatedPrincipal,
     query: { status?: string; articleId?: string; page?: string; limit?: string },
